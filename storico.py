@@ -19,8 +19,8 @@ Tabelle:
     live_profilo  il gamma netto 0DTE di ogni scatto live
     em_0dte  il movimento atteso 0DTE di ogni scarico (straddle ATM sul forward, SPX): quello
              delle 09:20 NY, prima dell'apertura cash, e' l'EM della giornata
-    oi_future (vista)  l'open interest per strike in prezzi ES/NQ
-    livelli_future (vista)  i livelli gia' in prezzi ES/NQ; vuoti finche' l'offset non c'e'
+    oi_future (vista)  l'open interest per strike in prezzi ES
+    livelli_future (vista)  i livelli gia' in prezzi ES; vuoti finche' l'offset non c'e'
 """
 import argparse
 import csv

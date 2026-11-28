@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
-"""Scarico della catena SPX o NDX dal CBOE e profilo GEX "alla Serafini".
+"""Scarico della catena SPX dal CBOE e profilo GEX "alla Serafini".
 
 Uso (a mano, la mattina 7:30-8:30 e alle 15:47):
 
     python3 scarica_gex.py
-    python3 scarica_gex.py --indice NDX              # Nasdaq, livelli in prezzi NQ
-    python3 scarica_gex.py --alta                    # distanze alte (15 ES, 70 NQ)
+    python3 scarica_gex.py --alta                    # distanze alte (15 punti ES)
     python3 scarica_gex.py --scadenza 2026-11-06     # settimanale
     python3 scarica_gex.py --offset 48               # offset ES-SPX imposto a mano
     python3 scarica_gex.py --file dati/2026-11-03_0803_SPX.json.gz   # rifà il calcolo da uno scarico salvato
@@ -69,13 +68,11 @@ DATI = Path(os.getenv("GEX_DATI") or os.getenv("RAILWAY_VOLUME_MOUNT_PATH")
             or Path(__file__).resolve().parent / "dati")
 
 # radice = 0DTE e settimanali (settlement in chiusura); mensile = scadenza del future.
-# Il passo dell'NDX e' un adattamento nostro: i suoi strike sono irregolari (5, 10, 25), quindi
-# il gamma si somma in fasce da 25 punti. Distanze: (bassa, alta volatilita').
+# Distanze: (bassa, alta volatilita'). Solo SPX dal 28/11/2026 (NDX tolto).
 INDICI = {
     "SPX": {"future": "ES", "radice": "SPXW", "mensile": "SPX", "passo": 5, "distanze": (10, 15)},
-    "NDX": {"future": "NQ", "radice": "NDXP", "mensile": "NDX", "passo": 25, "distanze": (50, 70)},
 }
-N_STRIKE = 25          # 25 livelli sopra + 25 sotto + ATM = 51 (SPX +-125 punti, NDX +-625)
+N_STRIKE = 25          # 25 livelli sopra + 25 sotto + ATM = 51 (SPX +-125 punti)
 SOGLIA_PICCO = 0.20    # un picco conta se e' almeno il 20% della barra piu' lunga del suo lato
 
 
@@ -433,7 +430,6 @@ def riga_deepcharts(an: dict) -> str:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--indice", choices=INDICI, default="SPX", help="SPX (default) o NDX")
     ap.add_argument("--offset", type=float,
                     help="differenziale future-indice imposto a mano; senza, e' automatico (vedi sopra)")
     ap.add_argument("--alta", action="store_true",
@@ -447,8 +443,8 @@ def main() -> None:
         payload = leggi_json(a.file)
         fonte = a.file
     else:
-        payload = scarica(a.indice)
-        fonte = salva_json(payload, adesso.astimezone(ROMA), a.indice)
+        payload = scarica("SPX")
+        fonte = salva_json(payload, adesso.astimezone(ROMA), "SPX")
 
     try:
         an = analizza(payload, a.scadenza, a.offset, a.alta, salva=not a.file)

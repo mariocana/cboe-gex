@@ -1,6 +1,6 @@
 # GEX SPX
 
-Scatta la catena SPX dal CBOE e mostra profilo, livelli e struttura montata, in prezzi ES. Un solo servizio: sito e scheduler nello stesso processo, solo Python standard. Il codice gestisce anche NDX/NQ: gli scatti automatici sono spenti, si riaccendono con `GEX_INDICI=SPX,NDX`.
+Scatta la catena SPX dal CBOE e mostra profilo, livelli e struttura montata, in prezzi ES. Un solo servizio: sito e scheduler nello stesso processo, solo Python standard. Solo SPX: NDX/NQ è stato tolto il 28/11/2026.
 
 | Scatto (New York) | Di solito a Roma | Serve per |
 |---|---|---|
@@ -61,28 +61,28 @@ In locale: `GEX_DATI=cartella-con-gex.db GEX_LIVE=0 python3 app.py`, poi `http:/
 ## Contesto di sessione
 
 La pagina `/contesto` (e `/contesto.json`) è la scheda del playbook Stucchi, che fino al 28/11/2026
-stava in datalake. Per ES e NQ:
-- **EM giornaliero** = chiusura dell'indice (SPX, NDX) × IV / 100 / √252, con IV = VIX per ES e
-  VXN per NQ, e il percentile dell'IV sui 252 giorni prima;
+stava in datalake. Per ES:
+- **EM giornaliero** = chiusura SPX × VIX / 100 / √252, e il percentile del VIX sui 252 giorni prima;
 - **regime**: volatilità alta o bassa (IV al 50% dell'anno), trend 20 giorni sulle chiusure SPX,
   quadrante, term structure VIX9D/VIX e VIX/VIX3M, GEX di SqueezeMetrics con il suo percentile
   (GEX basso sotto il 30%);
 - **EM 0DTE**: lo straddle ATM della scadenza di oggi, centrato sul forward della parità put-call
   (prima dell'apertura lo spot del CBOE è ancora la chiusura di ieri). Vale lo scatto delle 09:20,
   l'ultimo prima dell'apertura; se manca, il primo dopo, fino alle 10:00. In punti ES: forward +
-  offset ES−SPX; per NQ è una stima, NDX × em% × VXN/VIX.
+  offset ES−SPX.
 
-Fonti giornaliere: il CSV degli indici CBOE (con il `Referer`), `DIX.csv` di SqueezeMetrics e
-`api.nasdaq.com` per NDX, scaricati una volta al giorno in `contesto/` dentro la cartella dati.
+Fonti giornaliere: il CSV degli indici CBOE (VIX, VIX9D, VIX1D, VIX3M, con il `Referer`) e
+`DIX.csv` di SqueezeMetrics (GEX, DIX e chiusura SPX), scaricati una volta al giorno in `contesto/` dentro la cartella dati.
 Range Asia e Londra, gap e prev high/low/close non ci sono: venivano dalle barre MultiCharts.
+NQ non c'è più.
 
 ## Storico
 
 Ogni scatto finisce in due posti, nella stessa cartella dati:
-- `*_SPX.json.gz`, `*_NDX.json.gz`, `*_barre.json.gz`: i dati grezzi, la fonte originale;
+- `*_SPX.json.gz`, `*_barre.json.gz`: i dati grezzi, la fonte originale;
 - `gex.db`: database SQLite con scatti, livelli e profilo per strike (0DTE e settimanale),
   barre a 1 minuto ed EM 0DTE di ogni scatto (tabella `em_0dte`). La vista `livelli_future` dà i
-  livelli in prezzi ES e NQ. All'avvio gli scatti già salvati senza `em_0dte` vengono ricalcolati.
+  livelli in prezzi ES. All'avvio gli scatti già salvati senza `em_0dte` vengono ricalcolati.
 
 La tabella `oi_strike` (e la vista `oi_future`, in prezzi ES) tiene l'open interest grezzo di call
 e put sugli stessi 51 strike: serve a provare dei livelli che non si spostano col prezzo (call e
@@ -173,7 +173,5 @@ Gli script da terminale `scarica_gex.py` e `struttura.py` funzionano ancora.
 Il primo offset ES−SPX arriva con il primo scarico a mercato aperto. Prima di allora la
 pagina chiede di inserirlo a mano.
 
-Ogni scarico pesa circa 1,8 MB: con due indici e tre scatti al giorno sono circa 2,5 GB
-l'anno, cioè meno di 500 MB per i due mesi di test (`../docs/test_gex_2mesi.md`).
+Ogni scarico pesa circa 1,8 MB: con quattro scatti al giorno sono circa 1,8 GB l'anno.
 
-Prima di fidarti dell'offset NQ−NDX controllalo sul grafico: è verificato solo su SPX.

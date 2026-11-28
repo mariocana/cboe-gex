@@ -18,7 +18,6 @@ Uso:
     python3 struttura.py                       # ultimo scarico in dati/, livelli automatici
     python3 struttura.py --gambe C1=7598.5,C2=7608.5,C3=7628.5,P1=7578.5,P2=7568.5,P3=7548.5
     python3 struttura.py --file dati/2026-11-03_1605_SPX.json.gz --qta 10
-    python3 struttura.py --indice NDX
 
 Le gambe si danno in prezzi del future (come li vedi sul grafico); lo script toglie
 l'offset e prende lo strike quotato piu' vicino. Il grafico SVG finisce in dati/.
@@ -93,7 +92,7 @@ def costruisci(an: dict, gambe_es: dict | None = None, qta: int = 10) -> dict:
         return valore + credito   # in punti indice (x100 = dollari SPX)
 
     ks = [x["k"] for x in gambe]
-    passo = an["ind"]["passo"]          # griglia fine: 0,25 punti su SPX, 1,25 su NDX
+    passo = an["ind"]["passo"]          # griglia fine: 0,25 punti su SPX
     fine = passo / 20
     griglia = [i * fine for i in range(int((min(ks) - 12 * passo) / fine), int((max(ks) + 12 * passo) / fine) + 1)]
     scad_pnl = [pnl(s, 0) for s in griglia]
@@ -113,7 +112,6 @@ def costruisci(an: dict, gambe_es: dict | None = None, qta: int = 10) -> dict:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--indice", choices=g.INDICI, default="SPX", help="SPX (default) o NDX")
     ap.add_argument("--file", type=Path, help="scarico CBOE salvato; default l'ultimo in dati/")
     ap.add_argument("--offset", type=float, help="offset a mano; default automatico come scarica_gex.py")
     ap.add_argument("--scadenza", type=date.fromisoformat, help="AAAA-MM-GG; default la 0DTE")
@@ -121,7 +119,7 @@ def main() -> None:
     ap.add_argument("--qta", type=int, default=10, help="contratti per gamba (default 10, come nelle slide)")
     a = ap.parse_args()
 
-    fonte = a.file or ultimo_scarico(a.indice)
+    fonte = a.file or ultimo_scarico("SPX")
     gambe_es = {}
     for pezzo in (a.gambe.split(",") if a.gambe else []):
         nome, prezzo_es = pezzo.split("=")

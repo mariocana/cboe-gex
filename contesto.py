@@ -1,21 +1,21 @@
 #!/usr/bin/env python3
-"""Contesto di sessione per il playbook Stucchi: volatilita', GEX ed EM, per ES e NQ.
+"""Contesto di sessione per il playbook Stucchi: volatilita', GEX ed EM, per ES (SPX).
 
 Era la scheda di datalake (context_card.py + gold/daily_context); dal 28/11/2026 vive qui, senza
-la parte di prezzo che veniva dalle barre MultiCharts (Asia, Londra, gap, prev high/low/close).
+la parte di prezzo che veniva dalle barre MultiCharts (Asia, Londra, gap, prev high/low/close)
+e senza NQ (NDX tolto il 28/11/2026).
 
     python3 contesto.py            # stampa la scheda in JSON
 
 Fonti, tutte pubbliche e giornaliere (chiusura del giorno prima):
-    VIX VIX9D VIX1D VIX3M VXN   CBOE, us_indices/daily_prices/<SIMBOLO>_History.csv (serve il Referer)
+    VIX VIX9D VIX1D VIX3M       CBOE, us_indices/daily_prices/<SIMBOLO>_History.csv (serve il Referer)
     gex dix, chiusura SPX       SqueezeMetrics, DIX.csv
-    chiusura NDX                Nasdaq, api.nasdaq.com
 L'EM 0DTE viene dagli scatti della catena di questo stesso sito (storico.em_del_giorno).
 I file scaricati restano in DATI/contesto/ per un giorno: un ricaricamento della pagina non riscarica.
 
 Le regole sono quelle di datalake:
-    iv, iv_pct    VIX per ES, VXN per NQ; percentile sui 252 giorni prima (almeno 60)
-    em            movimento atteso giornaliero in punti = chiusura indice x iv / 100 / sqrt(252)
+    iv, iv_pct    VIX; percentile sui 252 giorni prima (almeno 60)
+    em            movimento atteso giornaliero in punti = chiusura SPX x VIX / 100 / sqrt(252)
     term_9d       vix9d / vix (> 1: stress a breve); term_3m = vix / vix3m (> 1: backwardation)
     trend20       chiusura di ieri contro la media delle ultime 20 chiusure (ieri compresa), su SPX cash
     vol_regime    alta se iv_pct >= 0,5; quadrante = vol_regime x trend20
@@ -35,8 +35,7 @@ SQRT252 = math.sqrt(252)
 PCT_LOOKBACK, PCT_MIN = 252, 60
 GEX_LOW = 0.3
 EM_0DTE_MIN = 360            # minuti alla chiusura: scatti fino alle 10:00 NY, poi lo straddle si sgonfia
-VOL = ["VIX", "VIX9D", "VIX1D", "VIX3M", "VXN"]
-SIMBOLI = {"ES": ("VIX", "SPX"), "NQ": ("VXN", "NDX")}
+VOL = ["VIX", "VIX9D", "VIX1D", "VIX3M"]
 STATS_STUCCHI = {"tocca_1": 0.75, "oltre_2": 0.21, "chiude_entro_2": 0.90}
 UA = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 (KHTML, like Gecko) "
                     "Version/17.0 Safari/605.1.15", "Accept": "*/*"}
@@ -87,19 +86,6 @@ def serie_dix() -> tuple[dict[date, float], dict[date, float], dict[date, float]
     return spx, gex, dix
 
 
-def serie_ndx() -> dict[date, float]:
-    oggi = datetime.now(g.NY).date()
-    url = ("https://api.nasdaq.com/api/quote/NDX/historical?assetclass=index"
-           f"&fromdate={oggi - timedelta(days=60):%Y-%m-%d}&todate={oggi:%Y-%m-%d}&limit=60")
-    righe = json.loads(_cache("NDX.json", url, {"Accept": "application/json"}))["data"]["tradesTable"]["rows"]
-    out = {}
-    for r in righe:
-        try:
-            out[datetime.strptime(r["date"], "%m/%d/%Y").date()] = float(r["close"].replace(",", ""))
-        except (KeyError, ValueError):
-            continue
-    return out
-
 
 def percentile_prima(serie: dict[date, float], d: date) -> float | None:
     """Quota dei PCT_LOOKBACK valori prima di d che stanno sotto il valore di d."""
@@ -130,29 +116,20 @@ def scheda(adesso: datetime | None = None) -> dict:
     except Exception as e:
         spx, gex, dix = {}, {}, {}
         avvisi.append(f"SqueezeMetrics non scaricato: {e}")
-    try:
-        ndx = serie_ndx()
-    except Exception as e:
-        ndx = {}
-        avvisi.append(f"NDX da Nasdaq non scaricato: {e}")
 
     ieri = ultima(vol["VIX"], oggi)              # la chiusura del giorno prima, come in datalake
     v = {s: vol[s].get(ieri) for s in VOL}
-    strumenti = {}
-    for fut, (iv_nome, cash) in SIMBOLI.items():
-        serie_cash = spx if cash == "SPX" else ndx
-        dc = ultima(serie_cash, oggi)
-        chiusura = serie_cash.get(dc) if dc else None
-        iv = v[iv_nome]
-        strumenti[fut] = {"iv": iv, "iv_pct": percentile_prima(vol[iv_nome], ieri) if ieri else None,
-                          "chiusura_indice": chiusura, "data_chiusura": dc,
-                          "em": chiusura * iv / 100 / SQRT252 if chiusura and iv else None}
+    dc = ultima(spx, oggi)
+    chiusura = spx.get(dc) if dc else None
+    es = {"iv": v["VIX"], "iv_pct": percentile_prima(vol["VIX"], ieri) if ieri else None,
+          "chiusura_spx": chiusura, "data_chiusura": dc,
+          "em": chiusura * v["VIX"] / 100 / SQRT252 if chiusura and v["VIX"] else None, "em_0dte": None}
 
     trend20 = None
     chiusure = [c for d, c in sorted(spx.items()) if d < oggi][-20:]
     if len(chiusure) == 20:
         trend20 = "up" if chiusure[-1] >= sum(chiusure) / 20 else "down"
-    iv_pct = strumenti["ES"]["iv_pct"]
+    iv_pct = es["iv_pct"]
     vol_regime = None if iv_pct is None else ("high" if iv_pct >= 0.5 else "low")
     dg = ultima(gex, oggi)
     gex_pct = percentile_prima(gex, dg) if dg else None
@@ -171,17 +148,12 @@ def scheda(adesso: datetime | None = None) -> dict:
         avvisi.append("nessuno scatto 0DTE di oggi fino alle 10:00 NY (16:00 a Roma): EM 0DTE non disponibile. "
                       "Lo straddle si sgonfia durante la giornata, gli scatti piu' tardi non valgono come EM")
     else:
-        # ES: forward SPX + offset ES-SPX dello scatto; NQ: NDX di ieri x VXN/VIX, una stima
-        es = em["forward"] + (em["offset"] or 0)
-        strumenti["ES"]["em_0dte"] = em["em_pct"] * es
-        nq = strumenti["NQ"]["chiusura_indice"]
-        strumenti["NQ"]["em_0dte"] = (em["em_pct"] * nq * (v["VXN"] or 0) / (v["VIX"] or 1)) if nq else None
-    for s in strumenti.values():
-        s.setdefault("em_0dte", None)
+        # in punti ES: em% x (forward SPX + offset ES-SPX dello scatto)
+        es["em_0dte"] = em["em_pct"] * (em["forward"] + (em["offset"] or 0))
 
     return {"generato": ny.isoformat(timespec="minutes"), "sessione": oggi.isoformat(),
             "chiusura_vol": ieri.isoformat() if ieri else None, "vol": v, "avvisi": avvisi,
-            "strumenti": strumenti, "regime": regime, "em_0dte": em, "stats_stucchi": STATS_STUCCHI}
+            "es": es, "regime": regime, "em_0dte": em, "stats_stucchi": STATS_STUCCHI}
 
 
 def in_json(c: dict) -> str:

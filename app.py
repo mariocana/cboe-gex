@@ -11,7 +11,7 @@ leggono e scrivono gli stessi file: su Railway un cron separato non vedrebbe il 
 Variabili: GEX_PASSWORD (su Railway serve o questa o GEX_PUBBLICO=1), GEX_PUBBLICO=1 (sito
 aperto a tutti ma di sola lettura: senza password, niente "Scatta ora"), PORT, GEX_DATI (cartella dei dati; su
 Railway basta montare un volume), GEX_SCHEDULER=0 per spegnere gli scatti automatici,
-GEX_INDICI (indici degli scatti agli orari, default SPX; es. "SPX,NDX"), GEX_LIVE=0 per spegnere
+GEX_LIVE=0 per spegnere
 il live ogni 5 minuti.
 """
 import base64
@@ -39,7 +39,7 @@ SLOT = [("0230", "mattina, piano di giornata (8:30 a Roma)"),
         ("0947", "primo dato dopo l'apertura (15:47 a Roma)"),
         ("1540", "prima della chiusura (21:40 a Roma)"),
         ("1620", "barre a 1 minuto della sessione (22:20 a Roma)")]
-AUTOMATICI = [s for s in os.getenv("GEX_INDICI", "SPX").split(",") if s in g.INDICI] or ["SPX"]
+AUTOMATICI = ["SPX"]                 # solo SPX dal 28/11/2026 (NDX tolto)
 LIVE = [] if os.getenv("GEX_LIVE", "1") == "0" else ["SPX"]
 LIVE_OGNI = 300                      # secondi fra due scatti live
 LIVE_REFRESH = 60                    # secondi fra due ricaricamenti della pagina /live
@@ -47,7 +47,7 @@ STABILE_DA = 10 * 60                 # prima delle 10:00 NY il volume e' minimo 
 LIVE_ORARIO = (9 * 60 + 45, 16 * 60 + 15)   # minuti a New York: il dato CBOE e' indietro di 15
 FINESTRA = timedelta(minutes=30)     # se uno scatto fallisce, riprova per mezz'ora
 PAUSA_RIPROVA = 180                  # secondi fra due tentativi
-NOME_FILE = re.compile(r"^\d{4}-\d{2}-\d{2}_\d{4}_(SPX|NDX)\.json\.gz$")
+NOME_FILE = re.compile(r"^\d{4}-\d{2}-\d{2}_\d{4}_SPX\.json\.gz$")
 GIORNI = ["lun", "mar", "mer", "gio", "ven", "sab", "dom"]
 PASSWORD = os.getenv("GEX_PASSWORD", "")
 SU_RAILWAY = bool(os.getenv("RAILWAY_SERVICE_ID"))
@@ -441,7 +441,6 @@ def pagina(q: dict) -> str:
                            {"i": sym, "f": f, "scad": an["scad"], "alta": "1" if alta else "",
                             "offset": q.get("offset", [""])[0]}.items())
         tipo = "credito" if s["credito"] >= 0 else "debito"
-        nota_ndx = " (sul Nasdaq \"forse 70\", dal report del 19/10)" if sym == "NDX" else ""
         saltate = f'<p class="nota">{e("; ".join(s["saltate"]))}</p>' if s["saltate"] else ""
         corpo.append(f"""<section class="pan"><h2>Struttura montata: strangle + 2 vertical</h2>
 <div class="grafico">{s['svg']}</div>
@@ -449,7 +448,7 @@ def pagina(q: dict) -> str:
 <tr><th>Gamba</th><th>Lato</th><th>Strike {sym}</th><th>{fut}</th><th>Prezzo</th><th>IV</th></tr>{righe}</table>
 <p class="nota">{tipo} netto {abs(s['credito']):.2f} punti su 10 contratti per gamba. Lato di chi l'ha montata; i market maker hanno l'opposto. Quantita' e lato sono l'ipotesi di Serafini, non un dato.</p>{saltate}</div>
 <div class="scorri"><table><tr><th>Break-even {fut}</th><th>Distanza</th><th></th></tr>{be}</table>
-<p class="nota">Serafini usa {an['ind']['distanze'][0]} punti in bassa volatilita', {an['ind']['distanze'][1]} in alta{nota_ndx}.</p></div></div>
+<p class="nota">Serafini usa {an['ind']['distanze'][0]} punti in bassa volatilita', {an['ind']['distanze'][1]} in alta.</p></div></div>
 <details><summary>Correggi le gambe (prezzi {fut})</summary><form method="get" class="filtri" style="margin-top:8px">{nascosti}{campi}<button type="submit">Ricalcola</button></form></details></section>""")
 
     return html_pagina(barra(an, q, files, sym, f), avvisi, stato_html(ora_ny), "".join(corpo), sym)
@@ -480,7 +479,7 @@ def pagina_storico() -> str:
     righe = "".join("<tr>" + "".join(cella(v) for v in r) + "</tr>" for r in storico.ultimi())
     testa = "".join(f"<th>{t}</th>" for t in ["Indice", "Scatto (Roma)", "Scadenza", "Tipo", "Regime", "Offset", "Flip", "Gamma max",
                                               "C1", "C3", "P1", "P3"])
-    corpo = f"""<section class="pan"><h2>Ultimi scatti (prezzi ES e NQ)</h2><div class="scorri"><table>{testa}{righe}</table></div>
+    corpo = f"""<section class="pan"><h2>Ultimi scatti (prezzi ES)</h2><div class="scorri"><table>{testa}{righe}</table></div>
 <p class="nota"><a href="/storico.csv">Scarica tutti i livelli in CSV</a> &middot; <a href="/gex.db">Scarica il database completo</a></p></section>"""
     return html_pagina('<a href="/">Torna ai livelli</a>', [], "", corpo)
 
@@ -501,21 +500,16 @@ def it_num(x, d=1, pct=False) -> str:
 
 def pagina_contesto() -> str:
     c = ctx.scheda()
-    s, r, em = c["strumenti"], c["regime"], c["em_0dte"]
+    s, r, em = c["es"], c["regime"], c["em_0dte"]
     it = lambda x: "–" if x is None else IT.get(x, x)
+    e0 = s["em_0dte"]
     righe = [
-        ("EM giornaliero (VIX per ES, VXN per NQ)",
-         [f"<b>{it_num(s[k]['em'], 0)} pt</b> (IV {it_num(s[k]['iv'])}, {it_num(s[k]['iv_pct'], pct=True)} dell'anno)" for k in ("ES", "NQ")]),
-        ("Chiusura dell'indice (SPX, NDX)", [f"{it_num(s[k]['chiusura_indice'], 2)} ({s[k]['data_chiusura'] or '–'})" for k in ("ES", "NQ")]),
-        ("EM 0DTE (straddle SPX)",
-         [("–" if s[k]["em_0dte"] is None else f"<b>{it_num(s[k]['em_0dte'], 1)} pt</b> ({it_num(em['em_pct'] * 100, 2)}%)"
-           + (" stima × VXN/VIX" if k == "NQ" else "")) for k in ("ES", "NQ")]),
-        ("Dall'open: ±1 / ±1,5 / ±2 EM 0DTE",
-         [("–" if s[k]["em_0dte"] is None else
-           f"±{it_num(s[k]['em_0dte'], 0)} / ±{it_num(1.5 * s[k]['em_0dte'], 0)} / ±{it_num(2 * s[k]['em_0dte'], 0)}") for k in ("ES", "NQ")]),
+        ("EM giornaliero (VIX)", f"<b>{it_num(s['em'], 0)} pt</b> (VIX {it_num(s['iv'])}, {it_num(s['iv_pct'], pct=True)} dell'anno)"),
+        ("Chiusura SPX", f"{it_num(s['chiusura_spx'], 2)} ({s['data_chiusura'] or '–'})"),
+        ("EM 0DTE (straddle SPX)", "–" if e0 is None else f"<b>{it_num(e0, 1)} pt</b> ({it_num(em['em_pct'] * 100, 2)}%)"),
+        ("Dall'open: ±1 / ±1,5 / ±2 EM 0DTE", "–" if e0 is None else f"±{it_num(e0, 0)} / ±{it_num(1.5 * e0, 0)} / ±{it_num(2 * e0, 0)}"),
     ]
-    tab = "<tr><th></th><th>ES</th><th>NQ</th></tr>" + "".join(
-        f"<tr><td>{e(t)}</td><td>{a}</td><td>{b}</td></tr>" for t, (a, b) in righe)
+    tab = "<tr><th></th><th>ES</th></tr>" + "".join(f"<tr><td>{e(t)}</td><td>{a}</td></tr>" for t, a in righe)
     st9 = r["term_9d"] or 0
     punti = [
         f"<b>Volatilità</b> {it(r['vol_regime'])} ({it_num(r['iv_pct'], pct=True)} dell'anno), trend 20 giorni "
