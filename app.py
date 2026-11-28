@@ -24,8 +24,6 @@ import sys
 import threading
 import time as tempo
 import traceback
-import urllib.parse
-import urllib.request
 from datetime import date, datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlencode, urlsplit
@@ -59,15 +57,12 @@ blocco = threading.Lock()
 
 # --- controllo dei feed -----------------------------------------------------------------
 # Ogni scarico segna se il CBOE ha risposto. Dopo SOGLIA_ERRORI errori di fila (circa 5-10 minuti
-# in sessione) c'e' un problema: banner rosso su tutte le pagine, /stato risponde 503 (per un
-# monitor esterno come UptimeRobot) e, se GEX_TELEGRAM_TOKEN e' impostata, arriva un messaggio dal bot Telegram.
+# in sessione) c'e' un problema: banner rosso su tutte le pagine e /stato risponde 503 (per un
+# monitor esterno come UptimeRobot).
 # /health resta sempre 200: lo usa Railway per riavviare il servizio, e riavviare non sistema un feed bloccato.
 
 SOGLIA_ERRORI = 3
 STALE_MIN = 20                       # in sessione, minuti senza nessun dato nuovo
-RIAVVISO = 3600                      # secondi fra due notifiche dello stesso problema
-TG_TOKEN = os.getenv("GEX_TELEGRAM_TOKEN", "")   # il token del bot, da @BotFather
-TG_CHAT = os.getenv("GEX_TELEGRAM_CHAT", "")     # facoltativo: se manca si usa la prima chat che ha scritto al bot
 blocco_feed = threading.Lock()
 
 
@@ -86,72 +81,19 @@ def scrivi_feed(f: dict) -> None:
     tmp.replace(g.DATI / "feed.json")
 
 
-def _tg(metodo: str, dati: dict) -> dict:
-    req = urllib.request.Request(f"https://api.telegram.org/bot{TG_TOKEN}/{metodo}",
-                                 data=urllib.parse.urlencode(dati).encode(), method="POST")
-    with urllib.request.urlopen(req, timeout=10) as r:
-        return json.loads(r.read())
-
-
-def chat_telegram() -> str | None:
-    """La chat a cui scrivere: quella impostata, oppure la prima che ha scritto al bot (poi resta quella)."""
-    if TG_CHAT:
-        return TG_CHAT
-    f = leggi_feed()
-    if f.get("telegram_chat"):
-        return str(f["telegram_chat"])
-    for u in _tg("getUpdates", {"limit": 50}).get("result", []):
-        chat = (u.get("message") or {}).get("chat") or {}
-        if chat.get("id"):
-            with blocco_feed:
-                f = leggi_feed()
-                f["telegram_chat"] = chat["id"]
-                scrivi_feed(f)
-            return str(chat["id"])
-    return None
-
-
-def avvisa(testo: str) -> bool:
-    """Messaggio dal bot Telegram, solo se GEX_TELEGRAM_TOKEN e' impostata. Il testo non ha dati personali."""
-    if not TG_TOKEN:
-        return False
-    try:
-        chat = chat_telegram()
-        if not chat:
-            print("telegram: nessuna chat. Scrivi un messaggio qualsiasi al bot, poi aspetta il prossimo avviso.", flush=True)
-            return False
-        _tg("sendMessage", {"chat_id": chat, "text": f"GEX SPX: {testo}"})
-        return True
-    except Exception as err:
-        print(f"messaggio telegram non inviato: {str(err).replace(TG_TOKEN, '***')}", flush=True)
-        return False
-
-
 def segna_feed(quale: str, ok: bool, msg: str = "") -> None:
     ora = tempo.time()
-    testo = None
     with blocco_feed:
         f = leggi_feed()
         v = f.get(quale, {})
         if ok:
-            if v.get("fails", 0) >= SOGLIA_ERRORI:
-                testo = f"Feed CBOE ({quale}) di nuovo attivo."
-            v.update(ok_t=ora, fails=0, primo_errore=None, avvisato_t=None)
+            v.update(ok_t=ora, fails=0, primo_errore=None)
         else:
             v["fails"] = v.get("fails", 0) + 1
             v["primo_errore"] = v.get("primo_errore") or ora
             v["err_t"], v["errore"] = ora, msg[:200]
-            if v["fails"] >= SOGLIA_ERRORI and ora - (v.get("avvisato_t") or 0) > RIAVVISO:
-                v["avvisato_t"] = ora
-                da = datetime.fromtimestamp(v["primo_errore"], g.ROMA)
-                testo = f"Feed CBOE ({quale}) in errore dalle {da:%H:%M} a Roma: {v['errore']}"
         f[quale] = v
         scrivi_feed(f)
-    if testo and not avvisa(testo) and not ok and TG_TOKEN:
-        with blocco_feed:   # non inviato: al prossimo errore riprova, senza aspettare un'ora
-            f = leggi_feed()
-            f.setdefault(quale, {})["avvisato_t"] = None
-            scrivi_feed(f)
 
 
 def segna_nuovo_dato() -> None:
