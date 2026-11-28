@@ -280,6 +280,38 @@ def straddle_atm(ops: list[dict], scad: date, spot: float, ind: dict) -> float |
     return round(call[k] + put[k], 2)
 
 
+def em_0dte(ops: list[dict], ts_ny: datetime, ind: dict) -> dict | None:
+    """Movimento atteso 0DTE: lo straddle ATM della scadenza di oggi, centrato sul forward.
+
+    Il forward viene dalla parita' put-call sullo strike con |call - put| minimo (F = K + C - P,
+    prezzi medi): prima dell'apertura cash lo spot del CBOE e' ancora la chiusura di ieri, il
+    forward no. Lo straddle e' interpolato fra i due strike attorno al forward; em_pct = straddle / F.
+    Stesso calcolo che faceva datalake (gold/em_0dte), sul timestamp CBOE dello scatto.
+    """
+    oggi = ts_ny.date()
+    call, put = {}, {}
+    for o in ops:
+        if o["root"] == ind["radice"] and o["scadenza"] == oggi and o["bid"] > 0 and o["ask"] > 0:
+            (call if o["tipo"] == "C" else put)[o["strike"]] = ((o["bid"] + o["ask"]) / 2, o["iv"])
+    ks = sorted(set(call) & set(put))
+    if len(ks) < 2:
+        return None
+    k0 = min(ks, key=lambda k: abs(call[k][0] - put[k][0]))
+    fwd = k0 + call[k0][0] - put[k0][0]
+    sotto = [k for k in ks if k <= fwd]
+    sopra = [k for k in ks if k > fwd]
+    if not sotto or not sopra:
+        return None
+    k1, k2 = sotto[-1], sopra[0]
+    s1, s2 = call[k1][0] + put[k1][0], call[k2][0] + put[k2][0]
+    straddle = s1 + (s2 - s1) * (fwd - k1) / (k2 - k1)
+    chiusura = ts_ny.replace(hour=16, minute=0, second=0, microsecond=0)
+    return {"scadenza": oggi, "forward": fwd, "strike_atm": k0, "straddle": straddle,
+            "em_pct": straddle / fwd, "iv_atm": (call[k0][1] + put[k0][1]) / 2,
+            "minuti_alla_chiusura": max((chiusura - ts_ny).total_seconds() / 60, 0),
+            "pre_apertura": ts_ny.hour * 60 + ts_ny.minute < 9 * 60 + 30}
+
+
 def gamma_flip(prof, spot: float) -> float | None:
     """Strike dove il netto passa da negativo (sotto) a positivo; se ce n'e' piu' d'uno, il piu' vicino allo spot."""
     passaggi = [prof[i][0] for i in range(1, len(prof)) if prof[i - 1][1] < 0 <= prof[i][1]]

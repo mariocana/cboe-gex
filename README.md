@@ -5,6 +5,7 @@ Scatta la catena SPX dal CBOE e mostra profilo, livelli e struttura montata, in 
 | Scatto (New York) | Di solito a Roma | Serve per |
 |---|---|---|
 | 02:30 | 8:30 | piano di giornata |
+| 09:20 | 15:20 | prima dell'apertura cash: EM 0DTE della giornata |
 | 09:47 | 15:47 | primo dato dopo l'apertura; salva l'offset ES−SPX |
 | 15:40 | 21:40 | gamma massimo verso la chiusura |
 | 16:20 | 22:20 | barre a 1 minuto della sessione, per il test |
@@ -57,12 +58,31 @@ distanza dal prezzo di ogni livello. Si apre su un orario con `?d=2026-11-18&t=1
 Serve il giorno intero: scatti live e barre a 1 minuto, queste ultime salvate alle 22:20 Roma.
 In locale: `GEX_DATI=cartella-con-gex.db GEX_LIVE=0 python3 app.py`, poi `http://127.0.0.1:8000/replay`.
 
+## Contesto di sessione
+
+La pagina `/contesto` (e `/contesto.json`) è la scheda del playbook Stucchi, che fino al 28/11/2026
+stava in datalake. Per ES e NQ:
+- **EM giornaliero** = chiusura dell'indice (SPX, NDX) × IV / 100 / √252, con IV = VIX per ES e
+  VXN per NQ, e il percentile dell'IV sui 252 giorni prima;
+- **regime**: volatilità alta o bassa (IV al 50% dell'anno), trend 20 giorni sulle chiusure SPX,
+  quadrante, term structure VIX9D/VIX e VIX/VIX3M, GEX di SqueezeMetrics con il suo percentile
+  (GEX basso sotto il 30%);
+- **EM 0DTE**: lo straddle ATM della scadenza di oggi, centrato sul forward della parità put-call
+  (prima dell'apertura lo spot del CBOE è ancora la chiusura di ieri). Vale lo scatto delle 09:20,
+  l'ultimo prima dell'apertura; se manca, il primo dopo, fino alle 10:00. In punti ES: forward +
+  offset ES−SPX; per NQ è una stima, NDX × em% × VXN/VIX.
+
+Fonti giornaliere: il CSV degli indici CBOE (con il `Referer`), `DIX.csv` di SqueezeMetrics e
+`api.nasdaq.com` per NDX, scaricati una volta al giorno in `contesto/` dentro la cartella dati.
+Range Asia e Londra, gap e prev high/low/close non ci sono: venivano dalle barre MultiCharts.
+
 ## Storico
 
 Ogni scatto finisce in due posti, nella stessa cartella dati:
 - `*_SPX.json.gz`, `*_NDX.json.gz`, `*_barre.json.gz`: i dati grezzi, la fonte originale;
-- `gex.db`: database SQLite con scatti, livelli e profilo per strike (0DTE e settimanale) e
-  barre a 1 minuto. La vista `livelli_future` dà i livelli in prezzi ES e NQ.
+- `gex.db`: database SQLite con scatti, livelli e profilo per strike (0DTE e settimanale),
+  barre a 1 minuto ed EM 0DTE di ogni scatto (tabella `em_0dte`). La vista `livelli_future` dà i
+  livelli in prezzi ES e NQ. All'avvio gli scatti già salvati senza `em_0dte` vengono ricalcolati.
 
 La tabella `oi_strike` (e la vista `oi_future`, in prezzi ES) tiene l'open interest grezzo di call
 e put sugli stessi 51 strike: serve a provare dei livelli che non si spostano col prezzo (call e

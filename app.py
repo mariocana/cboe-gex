@@ -30,10 +30,12 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 
 import scarica_gex as g
 import storico
+import contesto as ctx
 import struttura as st
 
 # Orari di New York, cosi' i cambi di ora legale non richiedono modifiche.
 SLOT = [("0230", "mattina, piano di giornata (8:30 a Roma)"),
+        ("0920", "prima dell'apertura cash: EM 0DTE della giornata (15:20 a Roma)"),
         ("0947", "primo dato dopo l'apertura (15:47 a Roma)"),
         ("1540", "prima della chiusura (21:40 a Roma)"),
         ("1620", "barre a 1 minuto della sessione (22:20 a Roma)")]
@@ -468,7 +470,7 @@ def barra(an: dict | None, q: dict, files: list[str], sym: str, f: str = "") -> 
 <label>Offset a mano<input type="number" step="0.25" name="offset" value="{e(q.get('offset', [''])[0])}"></label>
 <label class="riga"><input type="checkbox" name="alta" value="1"{alta}>Alta volatilita' ({punti} punti)</label>
 <button class="primo" type="submit">Aggiorna</button></form>
-<div style="display:flex;gap:10px;align-items:center"><a href="/live">Live</a><a href="/storico">Storico</a>
+<div style="display:flex;gap:10px;align-items:center"><a href="/live">Live</a><a href="/storico">Storico</a><a href="/contesto">Contesto</a>
 {"" if SOLA_LETTURA else f'<form method="post" action="/scatta?i={sym}"><button type="submit">Scatta ora</button></form>'}</div></div>"""
 
 
@@ -481,6 +483,62 @@ def pagina_storico() -> str:
     corpo = f"""<section class="pan"><h2>Ultimi scatti (prezzi ES e NQ)</h2><div class="scorri"><table>{testa}{righe}</table></div>
 <p class="nota"><a href="/storico.csv">Scarica tutti i livelli in CSV</a> &middot; <a href="/gex.db">Scarica il database completo</a></p></section>"""
     return html_pagina('<a href="/">Torna ai livelli</a>', [], "", corpo)
+
+
+# --- contesto di sessione (playbook Stucchi) ---------------------------------------------
+
+IT = {"low": "bassa", "high": "alta", "up": "su", "down": "giù", "positive": "positivo", "negative": "negativo"}
+
+
+def it_num(x, d=1, pct=False) -> str:
+    """Numero all'italiana: 7.851,25 / 0,35 / 12%."""
+    if x is None:
+        return "–"
+    if pct:
+        return f"{x * 100:.0f}%"
+    return f"{x:,.{d}f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def pagina_contesto() -> str:
+    c = ctx.scheda()
+    s, r, em = c["strumenti"], c["regime"], c["em_0dte"]
+    it = lambda x: "–" if x is None else IT.get(x, x)
+    righe = [
+        ("EM giornaliero (VIX per ES, VXN per NQ)",
+         [f"<b>{it_num(s[k]['em'], 0)} pt</b> (IV {it_num(s[k]['iv'])}, {it_num(s[k]['iv_pct'], pct=True)} dell'anno)" for k in ("ES", "NQ")]),
+        ("Chiusura dell'indice (SPX, NDX)", [f"{it_num(s[k]['chiusura_indice'], 2)} ({s[k]['data_chiusura'] or '–'})" for k in ("ES", "NQ")]),
+        ("EM 0DTE (straddle SPX)",
+         [("–" if s[k]["em_0dte"] is None else f"<b>{it_num(s[k]['em_0dte'], 1)} pt</b> ({it_num(em['em_pct'] * 100, 2)}%)"
+           + (" stima × VXN/VIX" if k == "NQ" else "")) for k in ("ES", "NQ")]),
+        ("Dall'open: ±1 / ±1,5 / ±2 EM 0DTE",
+         [("–" if s[k]["em_0dte"] is None else
+           f"±{it_num(s[k]['em_0dte'], 0)} / ±{it_num(1.5 * s[k]['em_0dte'], 0)} / ±{it_num(2 * s[k]['em_0dte'], 0)}") for k in ("ES", "NQ")]),
+    ]
+    tab = "<tr><th></th><th>ES</th><th>NQ</th></tr>" + "".join(
+        f"<tr><td>{e(t)}</td><td>{a}</td><td>{b}</td></tr>" for t, (a, b) in righe)
+    st9 = r["term_9d"] or 0
+    punti = [
+        f"<b>Volatilità</b> {it(r['vol_regime'])} ({it_num(r['iv_pct'], pct=True)} dell'anno), trend 20 giorni "
+        f"{it(r['trend20'])} → quadrante <code>{e(r['quadrante'] or '–')}</code>. Term structure VIX9D/VIX "
+        f"{it_num(r['term_9d'], 2)}{' → <b>stress a breve</b>' if st9 > 1 else ''}, VIX/VIX3M {it_num(r['term_3m'], 2)}.",
+        f"<b>GEX</b> {it(r['gex_regime'])}, {it_num(r['gex_pct'], pct=True)} dell'anno ({r['data_gex'] or '–'})"
+        + (" → <b>GEX basso</b>: più probabile un trend day." if r["gex_basso"] else " → regime normale per i fade."),
+    ]
+    if em:
+        quando = datetime.fromisoformat(em["ts_utc"]).replace(tzinfo=timezone.utc).astimezone(g.ROMA)
+        st = c["stats_stucchi"]
+        rispetto = "prima dell'" if em["pre_apertura"] else "dopo l'"
+        punti.append(f"<b>EM 0DTE</b> dallo scatto delle {quando:%H:%M} di Roma ({rispetto}"
+                     f"apertura cash, {it_num(em['minuti_alla_chiusura'], 0)} minuti alla chiusura). Statistica Stucchi, "
+                     f"verificata su ES: ±1 EM toccato nel ~{st['tocca_1'] * 100:.0f}% delle sessioni, oltre ±2 EM nel "
+                     f"~{st['oltre_2'] * 100:.0f}%, chiusura entro ±2 EM nel ~{st['chiude_entro_2'] * 100:.0f}%.")
+    punti.append("Il GEX da solo <b>non</b> accende il setup C: serve l'accettazione fuori IB con CVD concorde (§5.1).")
+    corpo = (f'<section class="pan"><h2>Sessione del {e(c["sessione"])} · volatilità alla chiusura del {e(c["chiusura_vol"] or "–")}</h2>'
+             f'<div class="scorri"><table>{tab}</table></div><ul>' + "".join(f"<li>{p}</li>" for p in punti) +
+             '</ul><p class="nota"><a href="/contesto.json">Scheda in JSON</a> · range Asia e Londra, gap e prev high/low/close '
+             "non ci sono: venivano dalle barre MultiCharts.</p></section>")
+    filtri = '<div style="display:flex;gap:10px"><a href="/">Livelli</a><a href="/live">Live</a><a href="/storico">Storico</a></div>'
+    return html_pagina(filtri, c["avvisi"], "", corpo, "", "Contesto di sessione")
 
 
 def html_pagina(filtri: str, avvisi: list[str], stato: str, corpo: str, sym: str = "",
@@ -673,7 +731,7 @@ def pagina_live(q: dict) -> str:
               f'<form method="get" class="filtri"><label>Giorno<select name="d" onchange="this.form.submit()">{opz}</select></label>'
               f'<noscript><button type="submit">Mostra</button></noscript></form>'
               f'<div style="display:flex;gap:10px;align-items:center"><a href="/">Livelli</a><a href="/storico">Storico</a>'
-              f'<a href="/replay">Replay</a><a href="/live.csv">CSV</a></div></div><p class="nota">{e(spiega)}</p>')
+              f'<a href="/replay">Replay</a><a href="/contesto">Contesto</a><a href="/live.csv">CSV</a></div></div><p class="nota">{e(spiega)}</p>')
     oggi = giorno == f"{ora_ny:%Y-%m-%d}"
     auto = attivo and (oggi or not giorni)
     testa = ('<script>addEventListener("DOMContentLoaded",()=>{const c=document.getElementById("cd"),'
@@ -835,7 +893,7 @@ def pagina_replay(q: dict) -> str:
               f'<form method="get" class="filtri"><label>Giorno<select name="d" onchange="this.form.submit()">{opz}</select></label>'
               f'<noscript><button type="submit">Mostra</button></noscript></form>'
               f'<div style="display:flex;gap:10px;align-items:center"><a href="/live">Live</a><a href="/">Livelli</a>'
-              f'<a href="/storico">Storico</a></div></div>')
+              f'<a href="/storico">Storico</a><a href="/contesto">Contesto</a></div></div>')
     if not giorno:
         return html_pagina(filtri, ["Nessuna giornata live salvata."], "", "", "SPX", "GEX replay")
     dati = storico.replay_giorno(giorno)
@@ -920,6 +978,10 @@ class Gestore(BaseHTTPRequestHandler):
                 self.rispondi(200, pagina(parse_qs(url.query, keep_blank_values=True)))
             elif url.path == "/storico":
                 self.rispondi(200, pagina_storico())
+            elif url.path == "/contesto":
+                self.rispondi(200, pagina_contesto())
+            elif url.path == "/contesto.json":
+                self.rispondi(200, ctx.in_json(ctx.scheda()), "application/json; charset=utf-8")
             elif url.path == "/live":
                 self.rispondi(200, pagina_live(parse_qs(url.query)))
             elif url.path == "/replay":

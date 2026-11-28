@@ -17,6 +17,8 @@ Tabelle:
     live     ogni 5 minuti in sessione (solo SPX, 0DTE): spot, offset, flip, gamma massimo,
              C/P e straddle ATM. Il JSON grezzo qui non si tiene (2 MB a scatto)
     live_profilo  il gamma netto 0DTE di ogni scatto live
+    em_0dte  il movimento atteso 0DTE di ogni scarico (straddle ATM sul forward, SPX): quello
+             delle 09:20 NY, prima dell'apertura cash, e' l'EM della giornata
     oi_future (vista)  l'open interest per strike in prezzi ES/NQ
     livelli_future (vista)  i livelli gia' in prezzi ES/NQ; vuoti finche' l'offset non c'e'
 """
@@ -58,6 +60,10 @@ CREATE TABLE IF NOT EXISTS live (
 CREATE TABLE IF NOT EXISTS live_profilo (
     indice TEXT NOT NULL, ts_utc TEXT NOT NULL, strike REAL NOT NULL, netto REAL,
     PRIMARY KEY (indice, ts_utc, strike));
+CREATE TABLE IF NOT EXISTS em_0dte (
+    file TEXT PRIMARY KEY, indice TEXT NOT NULL, ts_utc TEXT NOT NULL, data_ny TEXT NOT NULL, ora_ny TEXT NOT NULL,
+    scadenza TEXT, spot REAL, forward REAL, strike_atm REAL, straddle REAL,
+    em_pct REAL, iv_atm REAL, minuti_alla_chiusura REAL, pre_apertura INTEGER, offset REAL);
 CREATE VIEW IF NOT EXISTS livelli_future AS
 SELECT s.indice, s.data_ny, s.ora_roma, s.ts_utc, s.in_sessione, s.spot, s.offset, l.scadenza, l.tipo, l.regime,
        l.flip + s.offset AS flip, l.gamma_max + s.offset AS gamma_max, l.put_max + s.offset AS put_max,
@@ -98,11 +104,18 @@ def registra(nome: str, payload: dict) -> None:
     ora_roma = an["ts_ny"].astimezone(g.ROMA)
     db = apri()
     with db:
-        for t in ("oi_strike", "profilo", "livelli", "scatti"):
+        for t in ("em_0dte", "oi_strike", "profilo", "livelli", "scatti"):
             db.execute(f"DELETE FROM {t} WHERE file = ?", (nome,))
         db.execute("INSERT INTO scatti VALUES (?,?,?,?,?,?,?,?,?)",
                    (nome, an["sym"], an["ts_cboe"], an["ts_ny"].date().isoformat(), f"{ora_roma:%Y-%m-%d %H:%M}",
                     an["spot"], offset, nota, int(g.in_sessione(an["ts_ny"]))))
+        # una riga per scarico anche senza 0DTE (campi vuoti): cosi' ricostruisci() sa che e' gia' fatto
+        em = g.em_0dte(an["ops"], an["ts_ny"], an["ind"]) or {}
+        db.execute("INSERT INTO em_0dte VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                   (nome, an["sym"], an["ts_cboe"], an["ts_ny"].date().isoformat(), f"{an['ts_ny']:%H:%M}",
+                    em["scadenza"].isoformat() if em else None, an["spot"], em.get("forward"), em.get("strike_atm"),
+                    em.get("straddle"), em.get("em_pct"), em.get("iv_atm"), em.get("minuti_alla_chiusura"),
+                    int(em["pre_apertura"]) if em else None, offset))
         for tipo, v in viste:
             c = (v["c"] + [None] * 3)[:3]
             p = (v["p"] + [None] * 3)[:3]
@@ -219,7 +232,9 @@ def salva_barre(sym: str) -> tuple[str, int]:
 def ricostruisci(tutto: bool = False) -> tuple[int, list[str]]:
     """Registra i file mancanti (o tutti). Torna quanti ne ha fatti e quelli falliti."""
     db = apri()
-    gia = {r[0] for r in db.execute("SELECT file FROM scatti")}
+    # rifa' anche i file gia' nello storico ma senza la riga em_0dte (scarichi di prima del 28/11/2026)
+    gia = ({r[0] for r in db.execute("SELECT file FROM scatti")}
+           & {r[0] for r in db.execute("SELECT file FROM em_0dte")})
     gia_barre = set(db.execute("SELECT DISTINCT indice, substr(ts_ny, 1, 10) FROM barre"))
     db.close()
     fatti, falliti = 0, []
@@ -241,6 +256,20 @@ def ricostruisci(tutto: bool = False) -> tuple[int, list[str]]:
             except Exception as e:
                 falliti.append(f"{p.name}: {e}")
     return fatti, falliti
+
+
+def em_del_giorno(giorno: str, sym: str = "SPX", minuti_min: float = 360) -> dict | None:
+    """L'EM 0DTE della giornata: l'ultimo scarico prima dell'apertura cash, altrimenti il primo dopo.
+    Solo scarichi con almeno minuti_min alla chiusura (fino alle 10:00 NY): poi lo straddle si sgonfia."""
+    db = apri()
+    db.row_factory = sqlite3.Row
+    righe = [dict(r) for r in db.execute(
+        "SELECT * FROM em_0dte WHERE indice = ? AND data_ny = ? AND scadenza = data_ny AND em_pct IS NOT NULL "
+        "AND minuti_alla_chiusura >= ? "
+        "ORDER BY ts_utc", (sym, giorno, minuti_min))]
+    db.close()
+    pre = [r for r in righe if r["pre_apertura"]]
+    return pre[-1] if pre else (righe[0] if righe else None)
 
 
 def ultimi(n: int = 60) -> list[tuple]:
