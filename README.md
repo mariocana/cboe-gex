@@ -16,10 +16,11 @@ chiusa gli scatti girano lo stesso e salvano la catena invariata.
 
 ## Fonte dei dati
 
-Dal 20/11/2026 il feed `cdn.cboe.com` rimanda a `cdn-api.cboe.com`, che risponde 403 agli script.
-Il sito del CBOE ha un'alternativa con lo stesso formato, `www-api.cboe.com/delayed_quote/api/v2/options/%5ESPX`:
-`scarica_gex.py` prova prima quella e poi gli indirizzi `cdn-api`. Le barre a 1 minuto usano `.../chart/%5ESPX/intraday`
-(non ancora verificato: se lo scatto delle 22:20 fallisce, controllare l'indirizzo e la forma della risposta).
+Dal 20/11/2026 il feed `cdn.cboe.com` rimanda a `cdn-api.cboe.com`, e sia `cdn-api.cboe.com` che
+`www-api.cboe.com` (dietro Cloudflare) rispondono 403 se manca l'header `Referer: https://www.cboe.com/`.
+`scarica_gex.py` invia gli header completi (con compressione gzip) e prova prima `cdn-api.cboe.com`
+(dove il `timestamp` è quello reale dello snapshot, necessario al live per capire se i dati si sono aggiornati)
+e poi `www-api.cboe.com` come riserva, sia per le opzioni che per le barre intraday a 1 minuto.
 
 ## Controllo dei feed
 

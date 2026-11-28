@@ -33,6 +33,8 @@ l'offset ci sia. --offset lo forza a mano.
 I livelli C/P sono una proposta automatica (picchi locali): la scelta finale resta a te.
 Solo libreria standard: basta python3.
 """
+from __future__ import annotations
+
 import argparse
 import csv
 import gzip
@@ -45,14 +47,21 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-# Dal 20/11/2026 il feed cdn.cboe.com rimanda a cdn-api.cboe.com, che risponde 403 agli script.
-# Il sito del CBOE ha un'alternativa (www-api.cboe.com, stesso formato): si prova prima quella,
-# poi gli indirizzi cdn-api. Se anche tutti falliscono, l'errore e' quello del primo indirizzo.
-URL = ["https://www-api.cboe.com/delayed_quote/api/v2/options/%5E{}",
-       "https://cdn-api.cboe.com/api/global/delayed_quotes/options/_{}.json"]
-URL_BARRE = ["https://www-api.cboe.com/delayed_quote/api/v2/chart/%5E{}/intraday",
-             "https://cdn-api.cboe.com/api/global/delayed_quotes/charts/intraday/_{}.json"]
+# Sia cdn-api.cboe.com che www-api.cboe.com (dietro Cloudflare) rispondono 403 senza Referer da cboe.com.
+# Si prova prima cdn-api (il timestamp e' quello reale dello snapshot, necessario al live per capire se
+# i dati si sono aggiornati, e le barre coprono la sola ultima sessione), poi www-api come riserva.
+URL = ["https://cdn-api.cboe.com/api/global/delayed_quotes/options/_{}.json",
+       "https://www-api.cboe.com/delayed_quote/api/v2/options/%5E{}"]
+URL_BARRE = ["https://cdn-api.cboe.com/api/global/delayed_quotes/charts/intraday/_{}.json",
+             "https://www-api.cboe.com/delayed_quote/api/v2/chart/%5E{}/intraday"]
 UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126 Safari/537.36"
+HEADERS = {
+    "User-Agent": UA,
+    "Accept": "application/json, text/plain, */*",
+    "Accept-Encoding": "gzip",
+    "Origin": "https://www.cboe.com",
+    "Referer": "https://www.cboe.com/",
+}
 OPTION_RE = re.compile(r"^([A-Z]+)(\d{6})([CP])(\d{8})$")
 NY = ZoneInfo("America/New_York")
 ROMA = ZoneInfo("Europe/Rome")
@@ -71,9 +80,12 @@ SOGLIA_PICCO = 0.20    # un picco conta se e' almeno il 20% della barra piu' lun
 
 
 def _get(url: str) -> dict:
-    req = urllib.request.Request(url, headers={"User-Agent": UA})
+    req = urllib.request.Request(url, headers=HEADERS)
     with urllib.request.urlopen(req, timeout=60) as r:
-        return json.loads(r.read())
+        dati = r.read()
+        if (r.headers.get("Content-Encoding") or "").lower() == "gzip":
+            dati = gzip.decompress(dati)
+        return json.loads(dati)
 
 
 ESITO = None   # gancio: l'app lo imposta per sapere se i feed rispondono (quale, ok, messaggio)
@@ -89,17 +101,22 @@ def _esito(quale: str, ok: bool, msg: str = "") -> None:
 
 def _get_uno(indirizzi: list[str], sym: str, quale: str = "opzioni") -> dict:
     primo = None
+    errori = []
     for url in indirizzi:
+        host = url.split("/")[2]
         try:
             payload = _get(url.format(sym))
         except Exception as err:
             primo = primo or err
+            errori.append(f"{host}: {err}")
             continue
         if payload.get("success", True) and payload.get("data"):
             _esito(quale, True)
             return payload
-        primo = primo or ValueError(f"risposta vuota da {url.split('/')[2]}")
-    _esito(quale, False, f"{sym}: {primo}")
+        err = ValueError(f"risposta vuota da {host}")
+        primo = primo or err
+        errori.append(f"{host}: risposta vuota")
+    _esito(quale, False, f"{sym}: {'; '.join(errori)}")
     raise primo
 
 
