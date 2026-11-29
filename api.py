@@ -57,7 +57,7 @@ def stato() -> dict:
     m = ora_ny.hour * 60 + ora_ny.minute
     inizio = ora_ny.replace(hour=a.LIVE_ORARIO[0] // 60, minute=a.LIVE_ORARIO[0] % 60)
     fine = ora_ny.replace(hour=a.LIVE_ORARIO[1] // 60, minute=a.LIVE_ORARIO[1] % 60)
-    return {"problema": a.problema_feed(), "avvisi": avvisi, "sola_lettura": a.SOLA_LETTURA,
+    return {"problema": a.problema_feed(), "avvisi": avvisi,
             "slot": slot, "prossimo": _roma(a.prossimo_slot(ora_ny)),
             "live": {"acceso": bool(a.LIVE), "ogni_s": a.LIVE_OGNI, "refresh_s": a.LIVE_REFRESH,
                      "inizio": _roma(inizio), "fine": _roma(fine),
@@ -82,8 +82,7 @@ def livelli(q: dict) -> dict:
            "files": [{"nome": n, "etichetta": f"{n[:10]} {n[11:13]}:{n[13:15]}"} for n in files[:60]],
            "f": None, "avvisi": [], "an": None}
     if not files:
-        out["avvisi"].append("Nessuno scarico ancora: aspetta il prossimo orario." if a.SOLA_LETTURA
-                             else "Nessuno scarico ancora: premi «Scatta ora» o aspetta il prossimo orario.")
+        out["avvisi"].append("Nessuno scarico ancora: premi «Scatta ora» o aspetta il prossimo orario.")
         return out
     f = q.get("f", [files[0]])[0]
     f = f if f in files else files[0]
@@ -147,8 +146,6 @@ def livelli(q: dict) -> dict:
 
 
 def scatta(sym: str) -> tuple[int, dict]:
-    if a.SOLA_LETTURA:
-        return 403, {"errore": "sito di sola lettura"}
     if sym not in g.INDICI:
         return 404, {"errore": "indice sconosciuto"}
     if datetime.now().timestamp() - a.Gestore.ultimo_manuale.get(sym, 0) < 60:

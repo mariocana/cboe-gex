@@ -35,9 +35,8 @@ Ogni scarico segna se il CBOE ha risposto (file `feed.json` nella cartella dati)
   perché lo usa Railway per riavviare il servizio e un riavvio non sistema un feed bloccato.
 
 Per i fine settimana e la notte (quando lo scheduler non lavora) l'avviso resta finché non arriva un dato buono.
-In più, conviene un monitor esterno gratuito (per esempio UptimeRobot) che chiama ogni 5 minuti
-`https://TUO-SITO/stato` e ti scrive o ti notifica quando risponde 503, anche se il servizio è fermo del tutto.
-Serve il dominio pubblico di cboe-gex: `/stato` e `/health` non chiedono la password.
+cboe-gex non ha un dominio pubblico, quindi un monitor esterno (UptimeRobot) non può chiamare `/stato`:
+il problema si vede solo aprendo la scheda GEX.
 
 ## Live ogni 5 minuti
 
@@ -139,7 +138,7 @@ Deepchart indica la riga e il tipo non ammesso.
 ```
 
 Avvia cboe-gex su 8002 (senza scatti automatici), datalake e la shell: http://127.0.0.1:5173/#gex.
-Senza `GEX_PASSWORD` cboe-gex ascolta solo su questo Mac. Gli script da terminale `scarica_gex.py` e
+In locale cboe-gex ascolta solo su questo Mac. Gli script da terminale `scarica_gex.py` e
 `struttura.py` funzionano ancora (`struttura.py` stampa la struttura, il grafico è in Mario Desk).
 
 ## Su Railway
@@ -165,20 +164,17 @@ Senza `GEX_PASSWORD` cboe-gex ascolta solo su questo Mac. Gli script da terminal
    ```
 
 3. Nel dashboard del servizio:
-   - **Variables**: aggiungi `GEX_PASSWORD` (la stessa va in `GEX_PASSWORD` di mario-desk) e `PORT=8080`.
-     Senza password il servizio non parte. In alternativa `GEX_PUBBLICO=1` (e niente password): API
-     aperta a tutti ma di sola lettura, niente scatti manuali; chiunque conosca l'indirizzo legge i
-     livelli e può scaricare `gex.db`.
+   - **Variables**: `PORT=8080`. Niente password: cboe-gex non ne ha.
    - **Volume**: collegane uno con mount path `/data`. Senza, ogni deploy cancella gli
      scarichi, e la scheda GEX lo segnala. Il percorso viene letto da solo.
-   - **Settings → Networking**: il dominio pubblico serve solo per un monitor esterno su `/stato`;
-     Mario Desk passa dalla rete privata.
+   - **Settings → Networking**: **nessun dominio pubblico**. L'API non ha password: con un dominio
+     pubblico chiunque leggerebbe i livelli e scaricherebbe `gex.db`. Mario Desk passa dalla rete privata.
 4. Apri Mario Desk, scheda GEX, e premi **Scatta ora** per provare subito.
 
 ### Dietro mario-desk
 
-mario-desk inoltra `/gex/*` a cboe-gex sulla rete privata (`cboe-gex.railway.internal`) e aggiunge da
-solo la password. Per questo su Railway il server ascolta su `::`, IPv6 e IPv4 insieme, e cboe-gex deve
+mario-desk inoltra `/gex/*` a cboe-gex sulla rete privata (`cboe-gex.railway.internal`), dietro la sua
+password. Per questo su Railway il server ascolta su `::`, IPv6 e IPv4 insieme, e cboe-gex deve
 stare nello stesso progetto Railway di mario-desk.
 
 Il primo offset ES−SPX arriva con il primo scarico a mercato aperto. Prima di allora la

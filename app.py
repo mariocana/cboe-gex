@@ -7,16 +7,15 @@ Un solo processo: il server web e, in un thread, lo scheduler. Stanno insieme pe
 leggono e scrivono gli stessi file: su Railway un cron separato non vedrebbe il volume.
 
     python3 app.py                       # in locale su http://127.0.0.1:8000/api/stato
-    GEX_PASSWORD=... python3 app.py      # con password, ascolta su tutte le interfacce
 
-Variabili: GEX_PASSWORD (su Railway serve o questa o GEX_PUBBLICO=1), GEX_PUBBLICO=1 (API
-aperta a tutti ma di sola lettura: senza password, niente scatti manuali), PORT, GEX_DATI (cartella dei dati; su
-Railway basta montare un volume), GEX_SCHEDULER=0 per spegnere gli scatti automatici,
-GEX_LIVE=0 per spegnere
-il live ogni 5 minuti.
+Niente password (dal 29/11/2026): su Railway cboe-gex non ha un dominio pubblico e lo raggiunge solo
+mario-desk sulla rete privata, che mette la sua password davanti a tutto. Se gli si ridà un dominio
+pubblico, l'API e' aperta a chiunque: non farlo.
+In locale ascolta solo su 127.0.0.1, su Railway su "::" (IPv6 e IPv4, per la rete privata).
+
+Variabili: PORT, GEX_DATI (cartella dei dati; su Railway basta montare un volume),
+GEX_SCHEDULER=0 per spegnere gli scatti automatici, GEX_LIVE=0 per spegnere il live ogni 5 minuti.
 """
-import base64
-import hmac
 import json
 import os
 import re
@@ -46,10 +45,7 @@ LIVE_ORARIO = (9 * 60 + 45, 16 * 60 + 15)   # minuti a New York: il dato CBOE e'
 FINESTRA = timedelta(minutes=30)     # se uno scatto fallisce, riprova per mezz'ora
 PAUSA_RIPROVA = 180                  # secondi fra due tentativi
 NOME_FILE = re.compile(r"^\d{4}-\d{2}-\d{2}_\d{4}_SPX\.json\.gz$")
-PASSWORD = os.getenv("GEX_PASSWORD", "")
 SU_RAILWAY = bool(os.getenv("RAILWAY_SERVICE_ID"))
-PUBBLICO = os.getenv("GEX_PUBBLICO") == "1"
-SOLA_LETTURA = PUBBLICO and not PASSWORD   # aperto a tutti: nessuno puo' far partire scarichi
 
 blocco = threading.Lock()
 
@@ -342,20 +338,6 @@ class Gestore(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(dati)
 
-    def autorizzato(self) -> bool:
-        if not PASSWORD:
-            return True
-        h = self.headers.get("Authorization", "")
-        if h.startswith("Basic "):
-            try:
-                _, _, pw = base64.b64decode(h[6:]).decode().partition(":")
-            except ValueError:
-                pw = ""
-            if hmac.compare_digest(pw.encode(), PASSWORD.encode()):
-                return True
-        self.rispondi(401, "Serve la password", "text/plain; charset=utf-8", {"WWW-Authenticate": 'Basic realm="GEX"'})
-        return False
-
     def do_GET(self) -> None:
         url = urlsplit(self.path)
         if url.path == "/health":
@@ -363,8 +345,6 @@ class Gestore(BaseHTTPRequestHandler):
         if url.path == "/stato":
             problema = problema_feed()
             return self.rispondi(503 if problema else 200, problema or "ok", "text/plain; charset=utf-8")
-        if not self.autorizzato():
-            return
         if url.path.startswith("/api/"):
             return self.rispondi_api(url)
         scarica = {"/live.csv": (storico.csv_live, "text/csv; charset=utf-8", "gex_live.csv"),
@@ -402,8 +382,6 @@ class Gestore(BaseHTTPRequestHandler):
         self.rispondi(codice, json.dumps(corpo, default=str), "application/json; charset=utf-8")
 
     def do_POST(self) -> None:
-        if not self.autorizzato():
-            return
         self.rispondi_api(urlsplit(self.path), "POST")
 
     def log_message(self, formato, *args) -> None:
@@ -422,10 +400,7 @@ class ServerDoppio(ThreadingHTTPServer):
 
 
 def main() -> None:
-    if SU_RAILWAY and not PASSWORD and not PUBBLICO:
-        sys.exit("GEX_PASSWORD non impostata: su Railway il sito non parte senza password. "
-                 "Per un sito aperto di sola lettura imposta GEX_PUBBLICO=1.")
-    host = "0.0.0.0" if PASSWORD or PUBBLICO else "127.0.0.1"
+    host = "0.0.0.0" if SU_RAILWAY else "127.0.0.1"
     porta = int(os.getenv("PORT", "8000"))
     fatti, falliti = storico.ricostruisci()   # recupera gli scarichi non ancora nello storico
     print(f"storico: {fatti} scarichi recuperati, {len(falliti)} non riusciti", flush=True)
