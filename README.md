@@ -170,6 +170,17 @@ Gli script da terminale `scarica_gex.py` e `struttura.py` funzionano ancora.
 4. Apri il sito: il browser chiede utente e password. L'utente può essere qualsiasi,
    conta la password. Premi **Scatta ora** per provare subito.
 
+### Dietro mario-desk
+
+Dal 29/11/2026 la scheda GEX di `../mario-desk/` disegna le viste da sola, dall'API JSON di `api.py`
+(`/api/stato`, `/api/livelli`, `/api/live`, `/api/replay`, `/api/storico`, `/api/contesto`,
+`POST /api/scatta`; l'elenco completo è in testa al file). mario-desk la inoltra sotto `/gex/` e
+aggiunge da solo la password. Le pagine HTML restano per il sito da solo, con i link relativi
+(`storico`, `./?i=SPX`) così funzionano anche sotto `/gex/`. Su Railway il server ascolta su `::`, IPv6 e IPv4 insieme: la rete privata
+(`cboe-gex.railway.internal`) passa da IPv6. Serve che cboe-gex stia nello stesso progetto Railway
+di mario-desk e che abbia `PORT=8080` nelle Variables. Il dominio pubblico si può tenere (DeepCharts)
+o togliere.
+
 Il primo offset ES−SPX arriva con il primo scarico a mercato aperto. Prima di allora la
 pagina chiede di inserirlo a mano.
 

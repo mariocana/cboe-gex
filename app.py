@@ -469,8 +469,8 @@ def barra(an: dict | None, q: dict, files: list[str], sym: str, f: str = "") -> 
 <label>Offset a mano<input type="number" step="0.25" name="offset" value="{e(q.get('offset', [''])[0])}"></label>
 <label class="riga"><input type="checkbox" name="alta" value="1"{alta}>Alta volatilita' ({punti} punti)</label>
 <button class="primo" type="submit">Aggiorna</button></form>
-<div style="display:flex;gap:10px;align-items:center"><a href="/live">Live</a><a href="/storico">Storico</a><a href="/contesto">Contesto</a>
-{"" if SOLA_LETTURA else f'<form method="post" action="/scatta?i={sym}"><button type="submit">Scatta ora</button></form>'}</div></div>"""
+<div style="display:flex;gap:10px;align-items:center"><a href="live">Live</a><a href="storico">Storico</a><a href="contesto">Contesto</a>
+{"" if SOLA_LETTURA else f'<form method="post" action="scatta?i={sym}"><button type="submit">Scatta ora</button></form>'}</div></div>"""
 
 
 def pagina_storico() -> str:
@@ -480,8 +480,8 @@ def pagina_storico() -> str:
     testa = "".join(f"<th>{t}</th>" for t in ["Indice", "Scatto (Roma)", "Scadenza", "Tipo", "Regime", "Offset", "Flip", "Gamma max",
                                               "C1", "C3", "P1", "P3"])
     corpo = f"""<section class="pan"><h2>Ultimi scatti (prezzi ES)</h2><div class="scorri"><table>{testa}{righe}</table></div>
-<p class="nota"><a href="/storico.csv">Scarica tutti i livelli in CSV</a> &middot; <a href="/gex.db">Scarica il database completo</a></p></section>"""
-    return html_pagina('<a href="/">Torna ai livelli</a>', [], "", corpo)
+<p class="nota"><a href="storico.csv">Scarica tutti i livelli in CSV</a> &middot; <a href="gex.db">Scarica il database completo</a></p></section>"""
+    return html_pagina('<a href="./">Torna ai livelli</a>', [], "", corpo)
 
 
 # --- contesto di sessione (playbook Stucchi) ---------------------------------------------
@@ -529,9 +529,9 @@ def pagina_contesto() -> str:
     punti.append("Il GEX da solo <b>non</b> accende il setup C: serve l'accettazione fuori IB con CVD concorde (§5.1).")
     corpo = (f'<section class="pan"><h2>Sessione del {e(c["sessione"])} · volatilità alla chiusura del {e(c["chiusura_vol"] or "–")}</h2>'
              f'<div class="scorri"><table>{tab}</table></div><ul>' + "".join(f"<li>{p}</li>" for p in punti) +
-             '</ul><p class="nota"><a href="/contesto.json">Scheda in JSON</a> · range Asia e Londra, gap e prev high/low/close '
+             '</ul><p class="nota"><a href="contesto.json">Scheda in JSON</a> · range Asia e Londra, gap e prev high/low/close '
              "non ci sono: venivano dalle barre MultiCharts.</p></section>")
-    filtri = '<div style="display:flex;gap:10px"><a href="/">Livelli</a><a href="/live">Live</a><a href="/storico">Storico</a></div>'
+    filtri = '<div style="display:flex;gap:10px"><a href="./">Livelli</a><a href="live">Live</a><a href="storico">Storico</a></div>'
     return html_pagina(filtri, c["avvisi"], "", corpo, "", "Contesto di sessione")
 
 
@@ -541,7 +541,7 @@ def html_pagina(filtri: str, avvisi: list[str], stato: str, corpo: str, sym: str
     box = (f'<section class="pan avviso"><b>Problema con i dati CBOE.</b> {e(problema)}</section>' if problema else "")
     box += "".join(f'<section class="pan avviso">{e(a)}</section>' for a in avvisi)
     visibili = [s for s in g.INDICI if s in AUTOMATICI or s == sym or scarichi(s)]
-    schede = " &middot; ".join(f"<b>{s}</b>" if s == sym else f'<a href="/?i={s}">{s}</a>' for s in visibili)
+    schede = " &middot; ".join(f"<b>{s}</b>" if s == sym else f'<a href="./?i={s}">{s}</a>' for s in visibili)
     return f"""<!doctype html><html lang="it"><head><meta charset="utf-8">{testa}
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>{e(titolo)}</title><style>{CSS}</style>
 <script>function copia(b){{const r=document.getElementById("riga");r.select();
@@ -724,8 +724,8 @@ def pagina_live(q: dict) -> str:
     filtri = (f'<div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:end">'
               f'<form method="get" class="filtri"><label>Giorno<select name="d" onchange="this.form.submit()">{opz}</select></label>'
               f'<noscript><button type="submit">Mostra</button></noscript></form>'
-              f'<div style="display:flex;gap:10px;align-items:center"><a href="/">Livelli</a><a href="/storico">Storico</a>'
-              f'<a href="/replay">Replay</a><a href="/contesto">Contesto</a><a href="/live.csv">CSV</a></div></div><p class="nota">{e(spiega)}</p>')
+              f'<div style="display:flex;gap:10px;align-items:center"><a href="./">Livelli</a><a href="storico">Storico</a>'
+              f'<a href="replay">Replay</a><a href="contesto">Contesto</a><a href="live.csv">CSV</a></div></div><p class="nota">{e(spiega)}</p>')
     oggi = giorno == f"{ora_ny:%Y-%m-%d}"
     auto = attivo and (oggi or not giorni)
     testa = ('<script>addEventListener("DOMContentLoaded",()=>{const c=document.getElementById("cd"),'
@@ -886,8 +886,8 @@ def pagina_replay(q: dict) -> str:
     filtri = (f'<div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:end">'
               f'<form method="get" class="filtri"><label>Giorno<select name="d" onchange="this.form.submit()">{opz}</select></label>'
               f'<noscript><button type="submit">Mostra</button></noscript></form>'
-              f'<div style="display:flex;gap:10px;align-items:center"><a href="/live">Live</a><a href="/">Livelli</a>'
-              f'<a href="/storico">Storico</a><a href="/contesto">Contesto</a></div></div>')
+              f'<div style="display:flex;gap:10px;align-items:center"><a href="live">Live</a><a href="./">Livelli</a>'
+              f'<a href="storico">Storico</a><a href="contesto">Contesto</a></div></div>')
     if not giorno:
         return html_pagina(filtri, ["Nessuna giornata live salvata."], "", "", "SPX", "GEX replay")
     dati = storico.replay_giorno(giorno)
@@ -967,6 +967,8 @@ class Gestore(BaseHTTPRequestHandler):
             return self.rispondi(503 if problema else 200, problema or "ok", "text/plain; charset=utf-8")
         if not self.autorizzato():
             return
+        if url.path.startswith("/api/"):
+            return self.rispondi_api(url)
         try:
             if url.path == "/":
                 self.rispondi(200, pagina(parse_qs(url.query, keep_blank_values=True)))
@@ -995,9 +997,32 @@ class Gestore(BaseHTTPRequestHandler):
             traceback.print_exc()
             self.rispondi(500, "Errore interno: vedi i log", "text/plain; charset=utf-8")
 
+    def rispondi_api(self, url, metodo: str = "GET") -> None:
+        import api
+        q = parse_qs(url.query, keep_blank_values=True)
+        get = {"/api/stato": lambda: api.stato(), "/api/livelli": lambda: api.livelli(q),
+               "/api/storico": lambda: api.storico_json(), "/api/contesto": lambda: api.contesto_json(),
+               "/api/live": lambda: api.live(q), "/api/replay": lambda: api.replay(q)}
+        try:
+            if metodo == "POST" and url.path == "/api/scatta":
+                if self.headers.get("Sec-Fetch-Site", "same-origin") not in ("same-origin", "none"):
+                    codice, corpo = 403, {"errore": "richiesta non ammessa"}
+                else:
+                    codice, corpo = api.scatta(q.get("i", ["SPX"])[0])
+            elif metodo == "GET" and url.path in get:
+                codice, corpo = 200, get[url.path]()
+            else:
+                codice, corpo = 404, {"errore": "non trovato"}
+        except Exception:
+            traceback.print_exc()
+            codice, corpo = 500, {"errore": "errore interno: vedi i log"}
+        self.rispondi(codice, json.dumps(corpo, default=str), "application/json; charset=utf-8")
+
     def do_POST(self) -> None:
         if not self.autorizzato():
             return
+        if urlsplit(self.path).path.startswith("/api/"):
+            return self.rispondi_api(urlsplit(self.path), "POST")
         if SOLA_LETTURA:
             return self.rispondi(403, "Sito di sola lettura", "text/plain; charset=utf-8")
         url = urlsplit(self.path)
@@ -1009,12 +1034,12 @@ class Gestore(BaseHTTPRequestHandler):
         if self.headers.get("Sec-Fetch-Site", "same-origin") not in ("same-origin", "none"):
             return self.rispondi(403, "Richiesta non ammessa", "text/plain; charset=utf-8")
         if tempo.time() - Gestore.ultimo_manuale.get(sym, 0) < 60:
-            return self.rispondi(303, "", extra={"Location": "/?" + urlencode({"i": sym})})
+            return self.rispondi(303, "", extra={"Location": "./?" + urlencode({"i": sym})})
         Gestore.ultimo_manuale[sym] = tempo.time()
         try:
             nome = scatta(sym)
             print(f"scatto manuale: {nome}", flush=True)
-            self.rispondi(303, "", extra={"Location": "/?" + urlencode({"i": sym, "f": nome})})
+            self.rispondi(303, "", extra={"Location": "./?" + urlencode({"i": sym, "f": nome})})
         except Exception as err:
             traceback.print_exc()
             self.rispondi(502, f"Scarico CBOE non riuscito: {err}", "text/plain; charset=utf-8")
@@ -1022,6 +1047,16 @@ class Gestore(BaseHTTPRequestHandler):
     def log_message(self, formato, *args) -> None:
         if "/health" not in str(args[0] if args else ""):
             super().log_message(formato, *args)
+
+
+class ServerDoppio(ThreadingHTTPServer):
+    """IPv6 e IPv4 insieme: la rete privata di Railway (cboe-gex.railway.internal) passa da IPv6."""
+    import socket as _s
+    address_family = _s.AF_INET6
+
+    def server_bind(self) -> None:
+        self.socket.setsockopt(self._s.IPPROTO_IPV6, self._s.IPV6_V6ONLY, 0)
+        super().server_bind()
 
 
 def main() -> None:
@@ -1035,8 +1070,12 @@ def main() -> None:
     if os.getenv("GEX_SCHEDULER", "1") != "0":
         threading.Thread(target=scheduler, daemon=True).start()
     print(f"GEX su {host}:{porta}, dati in {g.DATI}", flush=True)
-    ThreadingHTTPServer((host, porta), Gestore).serve_forever()
+    if host == "0.0.0.0":
+        ServerDoppio(("::", porta), Gestore).serve_forever()
+    else:
+        ThreadingHTTPServer((host, porta), Gestore).serve_forever()
 
 
 if __name__ == "__main__":
+    sys.modules.setdefault("app", sys.modules["__main__"])   # api.py fa "import app": lo stesso modulo, non una copia
     main()
