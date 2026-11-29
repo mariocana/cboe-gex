@@ -9,7 +9,7 @@ e mostra il P&L su ThinkOrSwim: dove la linea va sotto zero chi l'ha montata dev
 coprirsi con i future (short sotto le put, long sopra le call).
 
 Questo script la ricostruisce sui livelli proposti da scarica_gex.py (o su quelli che
-gli passi), con i prezzi medi bid/ask dello scarico CBOE, e stampa/disegna:
+gli passi), con i prezzi medi bid/ask dello scarico CBOE, e stampa:
   - P&L a scadenza e "adesso" (Black-Scholes con l'IV di ogni opzione)
   - i break-even, cioe' i prezzi ES dove scattano le coperture, da confrontare con
     il +-10/15 fisso di Serafini.
@@ -20,12 +20,12 @@ Uso:
     python3 struttura.py --file dati/2026-11-03_1605_SPX.json.gz --qta 10
 
 Le gambe si danno in prezzi del future (come li vedi sul grafico); lo script toglie
-l'offset e prende lo strike quotato piu' vicino. Il grafico SVG finisce in dati/.
+l'offset e prende lo strike quotato piu' vicino. Il grafico lo disegna la scheda GEX di Mario Desk.
 """
 import argparse
 import math
 import sys
-from datetime import date, datetime, time, timezone
+from datetime import date, datetime, time
 from pathlib import Path
 
 import scarica_gex as g
@@ -104,10 +104,8 @@ def costruisci(an: dict, gambe_es: dict | None = None, qta: int = 10) -> dict:
         if (y0 < 0) != (y1 < 0):
             pareggi.append(griglia[i - 1] + (griglia[i] - griglia[i - 1]) * (-y0) / (y1 - y0))
 
-    titolo = f"Struttura {scad} - scarico {an['ts_cboe']} UTC - {qta} contratti per gamba"
-    svg = disegna(griglia, scad_pnl, ora_pnl, gambe, pareggi, off, an["gmax"], an["spot"], titolo)
     return {"gambe": gambe, "saltate": saltate, "credito": credito, "griglia": griglia,
-            "scad_pnl": scad_pnl, "ora_pnl": ora_pnl, "pareggi": pareggi, "svg": svg}
+            "scad_pnl": scad_pnl, "ora_pnl": ora_pnl, "pareggi": pareggi}
 
 
 def main() -> None:
@@ -155,47 +153,6 @@ def main() -> None:
         s = st["griglia"][i]
         tag = " ".join(x["nome"] for x in gambe if x["k"] == s)
         print(f"{s + off:8.2f}  {st['scad_pnl'][i]:9.1f}  {st['ora_pnl'][i]:9.1f}  {tag}")
-
-    out = g.DATI / f"{fonte.name.split('.')[0]}_{scad}_struttura.svg"
-    out.write_text(st["svg"])
-    print(f"\ngrafico: {out}")
-
-
-def disegna(xs, y_scad, y_ora, gambe, pareggi, off, gmax, spot, titolo) -> str:
-    W, H, M = 1000, 520, 60
-    x0, x1 = xs[0] + off, xs[-1] + off
-    ymin, ymax = min(y_scad + y_ora), max(y_scad + y_ora)
-    pad = (ymax - ymin) * 0.08 or 1
-    ymin, ymax = ymin - pad, ymax + pad
-    X = lambda v: M + (v - x0) / (x1 - x0) * (W - 2 * M)
-    Y = lambda v: H - M - (v - ymin) / (ymax - ymin) * (H - 2 * M)
-    linea = lambda ys: " ".join(f"{X(x + off):.1f},{Y(y):.1f}" for x, y in zip(xs, ys))
-    el = [f'<rect width="{W}" height="{H}" fill="#14161a"/>',
-          f'<text x="{M}" y="28" fill="#ddd" font-size="15">{titolo}</text>',
-          f'<line x1="{M}" x2="{W - M}" y1="{Y(0):.1f}" y2="{Y(0):.1f}" stroke="#666"/>']
-    for i, x in enumerate(gambe):
-        col = "#e05555" if x["q"] < 0 else "#4caf50"
-        xx = X(x["k"] + off)
-        el += [f'<line x1="{xx:.1f}" x2="{xx:.1f}" y1="{M}" y2="{H - M}" stroke="{col}" stroke-dasharray="4 4"/>',
-               f'<text x="{xx + 3:.1f}" y="{M + 12 + (i % 2) * 15}" fill="{col}" font-size="12">{x["nome"]} {x["k"] + off:g}</text>']
-    for b in pareggi:
-        xx = X(b + off)
-        el += [f'<line x1="{xx:.1f}" x2="{xx:.1f}" y1="{M}" y2="{H - M}" stroke="#f0c040"/>',
-               f'<text x="{xx + 3:.1f}" y="{H - M - 6}" fill="#f0c040" font-size="12">{b + off:.1f}</text>']
-    for v, nome in [(gmax + off, "gamma max"), (spot + off, "prezzo")]:
-        if x0 <= v <= x1:
-            el.append(f'<text x="{X(v):.1f}" y="{H - M + 34}" fill="#9ab" font-size="12" text-anchor="middle">{nome} {v:g}</text>')
-    el += [f'<polyline points="{linea(y_scad)}" fill="none" stroke="#5aa9e6" stroke-width="2"/>',
-           f'<polyline points="{linea(y_ora)}" fill="none" stroke="#c678dd" stroke-width="2"/>',
-           f'<text x="{W - M - 230}" y="28" fill="#5aa9e6" font-size="13">a scadenza</text>',
-           f'<text x="{W - M - 130}" y="28" fill="#c678dd" font-size="13">adesso</text>']
-    tacca = 10 if x1 - x0 < 400 else 50
-    for v in range(int(x0 // tacca * tacca), int(x1) + 1, tacca):
-        if v >= x0:
-            el.append(f'<text x="{X(v):.1f}" y="{H - M + 16}" fill="#888" font-size="11" text-anchor="middle">{v}</text>')
-    for v in (ymin, 0, ymax):
-        el.append(f'<text x="{M - 6}" y="{Y(v) + 4:.1f}" fill="#888" font-size="11" text-anchor="end">{v:.0f}</text>')
-    return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" style="max-width:100%;height:auto" font-family="Helvetica, Arial">{"".join(el)}</svg>'
 
 
 if __name__ == "__main__":

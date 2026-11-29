@@ -1,6 +1,9 @@
 # GEX SPX
 
-Scatta la catena SPX dal CBOE e mostra profilo, livelli e struttura montata, in prezzi ES. Un solo servizio: sito e scheduler nello stesso processo, solo Python standard. Solo SPX: NDX/NQ è stato tolto il 28/11/2026.
+Scatta la catena SPX dal CBOE e ne calcola profilo, livelli e struttura montata, in prezzi ES. Un solo servizio: API JSON e scheduler nello stesso processo, solo Python standard. Solo SPX: NDX/NQ è stato tolto il 28/11/2026.
+
+Non ha pagine (dal 29/11/2026): l'interfaccia è la scheda GEX di Mario Desk (`../mario-desk`), che disegna
+livelli, live, replay, storico e contesto dall'API di `api.py`. L'elenco degli endpoint è in testa a quel file.
 
 | Scatto (New York) | Di solito a Roma | Serve per |
 |---|---|---|
@@ -12,7 +15,7 @@ Scatta la catena SPX dal CBOE e mostra profilo, livelli e struttura montata, in 
 
 Solo dal lunedì al venerdì. Se uno scatto fallisce riprova ogni 3 minuti
 per mezz'ora; le barre mancate si recuperano allo scatto del mattino dopo.
-L'esito di ogni scatto è nella pagina, sotto "Scatti automatici". Nei giorni di borsa USA
+L'esito di ogni scatto è in Mario Desk, scheda GEX, sotto "Scatti automatici di oggi" (`/api/stato`). Nei giorni di borsa USA
 chiusa gli scatti girano lo stesso e salvano la catena invariata.
 
 ## Fonte dei dati
@@ -27,18 +30,19 @@ e poi `www-api.cboe.com` come riserva, sia per le opzioni che per le barre intra
 
 Ogni scarico segna se il CBOE ha risposto (file `feed.json` nella cartella dati). Dopo 3 errori di fila
 (5-10 minuti in sessione), oppure se in sessione non arriva nessun dato nuovo da 20 minuti:
-- su **tutte le pagine** compare un riquadro rosso con l'ora di inizio, l'errore e l'ultimo dato buono;
+- in **tutte le viste** della scheda GEX compare un riquadro rosso con l'ora di inizio, l'errore e l'ultimo dato buono (`problema` in `/api/stato`);
 - `/stato` risponde **503** con il testo del problema (200 "ok" altrimenti). `/health` resta sempre 200,
   perché lo usa Railway per riavviare il servizio e un riavvio non sistema un feed bloccato.
 
 Per i fine settimana e la notte (quando lo scheduler non lavora) l'avviso resta finché non arriva un dato buono.
 In più, conviene un monitor esterno gratuito (per esempio UptimeRobot) che chiama ogni 5 minuti
 `https://TUO-SITO/stato` e ti scrive o ti notifica quando risponde 503, anche se il servizio è fermo del tutto.
+Serve il dominio pubblico di cboe-gex: `/stato` e `/health` non chiedono la password.
 
 ## Live ogni 5 minuti
 
 In sessione (9:45–16:15 a New York, di solito 15:45–22:15 a Roma) la catena SPX si riscarica
-ogni 5 minuti. La pagina `/live` mostra:
+ogni 5 minuti. La vista Live di Mario Desk (`/api/live`) mostra:
 - prezzo, flip, gamma massimo e put più forte durante la giornata, in prezzi ES;
 - la fascia del movimento atteso: lo straddle ATM 0DTE del primo scatto attorno al prezzo di allora;
 - il profilo adesso contro quello di 30 minuti prima;
@@ -51,16 +55,16 @@ JSON grezzo: sarebbero 2 MB ogni 5 minuti. `GEX_LIVE=0` lo spegne.
 
 ## Replay
 
-La pagina `/replay` rivede una giornata già salvata (dall'11/11 in poi), minuto per minuto: candele ES
+La vista Replay di Mario Desk (`/api/replay`) rivede una giornata già salvata (dall'11/11 in poi), minuto per minuto: candele ES
 (SPX a 1 minuto più l'offset) e livelli del dato live, con play a 1x-120x, cursore, tasti ±1/±5 minuti
 e, di default, i livelli in ritardo di 15 minuti come nel live vero. Accanto al grafico, regime e
-distanza dal prezzo di ogni livello. Si apre su un orario con `?d=2026-11-18&t=10:26` (ora di New York).
+distanza dal prezzo di ogni livello.
 Serve il giorno intero: scatti live e barre a 1 minuto, queste ultime salvate alle 22:20 Roma.
-In locale: `GEX_DATI=cartella-con-gex.db GEX_LIVE=0 python3 app.py`, poi `http://127.0.0.1:8000/replay`.
+In locale: `GEX_DATI=cartella-con-gex.db ../mario-desk/avvia.sh`, poi la scheda GEX → Replay.
 
 ## Contesto di sessione
 
-La pagina `/contesto` (e `/contesto.json`) è la scheda del playbook Stucchi, che fino al 28/11/2026
+La vista Contesto di Mario Desk (`/api/contesto`) è la scheda del playbook Stucchi, che fino al 28/11/2026
 stava in datalake. Per ES:
 - **EM giornaliero** = chiusura SPX × VIX / 100 / √252, e il percentile del VIX sui 252 giorni prima;
 - **regime**: volatilità alta o bassa (IV al 50% dell'anno), trend 20 giorni sulle chiusure SPX,
@@ -90,14 +94,14 @@ put wall), da confrontare con i livelli gamma. Dopo il deploy, `python3 storico.
 la riempie anche per gli scatti già salvati sul volume.
 
 Il database si ricalcola dai JSON con `python3 storico.py --tutto`, per esempio se cambiano
-le regole dei livelli. Dal sito, la pagina Storico mostra gli ultimi scatti e permette di
-scaricare il CSV e il database completo. Il volume Railway non è un backup: ogni tanto
+le regole dei livelli. La vista Storico di Mario Desk mostra gli ultimi scatti e scarica il CSV
+(`/storico.csv`, `/live.csv`) e il database completo (`/gex.db`). Il volume Railway non è un backup: ogni tanto
 scarica `gex.db` sul Mac.
 
 ## Deepcharts
 
-Deepchart non ammette file o rete negli indicatori, quindi i livelli si incollano. Sul sito,
-sotto i livelli, "Riga per Deepcharts" dà il testo da copiare; l'indicatore
+Deepchart non ammette file o rete negli indicatori, quindi i livelli si incollano. In Mario Desk,
+scheda GEX → Livelli, "Riga per Deepcharts" dà il testo da copiare; l'indicatore
 `deepcharts/GexLevels.cs` lo disegna. Si fa alle 8:30 e dopo le 15:47.
 
 Una volta sola, sul PC con Deepchart:
@@ -121,9 +125,9 @@ Il progetto segue quello ufficiale: https://github.com/VolumetricaTrading/deepch
 Due modi, nelle impostazioni dell'indicatore (sezione Profilo):
 - predefinito: una linea per livello, con la sua etichetta;
 - "Modo profilo": una barra orizzontale per strike (verde gamma netto positivo, rosso negativo),
-  come il grafico del sito, con le etichette dei livelli accanto. Larghezza e spessore si
+  come il profilo della scheda GEX, con le etichette dei livelli accanto. Larghezza e spessore si
   regolano; se le barre si toccano o sono troppo sottili, cambia lo spessore.
-La riga del sito contiene già il profilo (segmenti `prezzo;valore;B`), quindi vale per entrambi.
+La riga contiene già il profilo (segmenti `prezzo;valore;B`), quindi vale per entrambi.
 
 Ogni volta: incolla la riga nel parametro "Livelli". Se l'indicatore viene rifiutato, il log di
 Deepchart indica la riga e il tipo non ammesso.
@@ -131,11 +135,12 @@ Deepchart indica la riga e il tipo non ammesso.
 ## In locale
 
 ```bash
-python3 app.py
+../mario-desk/avvia.sh
 ```
 
-Poi apri http://127.0.0.1:8000. Senza `GEX_PASSWORD` ascolta solo su questo Mac.
-Gli script da terminale `scarica_gex.py` e `struttura.py` funzionano ancora.
+Avvia cboe-gex su 8002 (senza scatti automatici), datalake e la shell: http://127.0.0.1:5173/#gex.
+Senza `GEX_PASSWORD` cboe-gex ascolta solo su questo Mac. Gli script da terminale `scarica_gex.py` e
+`struttura.py` funzionano ancora (`struttura.py` stampa la struttura, il grafico è in Mario Desk).
 
 ## Su Railway
 
@@ -160,29 +165,24 @@ Gli script da terminale `scarica_gex.py` e `struttura.py` funzionano ancora.
    ```
 
 3. Nel dashboard del servizio:
-   - **Variables**: aggiungi `GEX_PASSWORD`. Senza, il servizio non parte.
-     In alternativa `GEX_PUBBLICO=1` (e niente password): il sito è aperto a tutti ma di sola
-     lettura, il pulsante "Scatta ora" sparisce e gli scatti li fa solo lo scheduler. Chiunque
-     conosca l'indirizzo vede livelli, live e storico e può scaricare `gex.db`.
+   - **Variables**: aggiungi `GEX_PASSWORD` (la stessa va in `GEX_PASSWORD` di mario-desk) e `PORT=8080`.
+     Senza password il servizio non parte. In alternativa `GEX_PUBBLICO=1` (e niente password): API
+     aperta a tutti ma di sola lettura, niente scatti manuali; chiunque conosca l'indirizzo legge i
+     livelli e può scaricare `gex.db`.
    - **Volume**: collegane uno con mount path `/data`. Senza, ogni deploy cancella gli
-     scarichi, e la pagina lo segnala. Il percorso viene letto da solo.
-   - **Settings → Networking**: genera il dominio pubblico.
-4. Apri il sito: il browser chiede utente e password. L'utente può essere qualsiasi,
-   conta la password. Premi **Scatta ora** per provare subito.
+     scarichi, e la scheda GEX lo segnala. Il percorso viene letto da solo.
+   - **Settings → Networking**: il dominio pubblico serve solo per un monitor esterno su `/stato`;
+     Mario Desk passa dalla rete privata.
+4. Apri Mario Desk, scheda GEX, e premi **Scatta ora** per provare subito.
 
 ### Dietro mario-desk
 
-Dal 29/11/2026 la scheda GEX di `../mario-desk/` disegna le viste da sola, dall'API JSON di `api.py`
-(`/api/stato`, `/api/livelli`, `/api/live`, `/api/replay`, `/api/storico`, `/api/contesto`,
-`POST /api/scatta`; l'elenco completo è in testa al file). mario-desk la inoltra sotto `/gex/` e
-aggiunge da solo la password. Le pagine HTML restano per il sito da solo, con i link relativi
-(`storico`, `./?i=SPX`) così funzionano anche sotto `/gex/`. Su Railway il server ascolta su `::`, IPv6 e IPv4 insieme: la rete privata
-(`cboe-gex.railway.internal`) passa da IPv6. Serve che cboe-gex stia nello stesso progetto Railway
-di mario-desk e che abbia `PORT=8080` nelle Variables. Il dominio pubblico si può tenere (DeepCharts)
-o togliere.
+mario-desk inoltra `/gex/*` a cboe-gex sulla rete privata (`cboe-gex.railway.internal`) e aggiunge da
+solo la password. Per questo su Railway il server ascolta su `::`, IPv6 e IPv4 insieme, e cboe-gex deve
+stare nello stesso progetto Railway di mario-desk.
 
 Il primo offset ES−SPX arriva con il primo scarico a mercato aperto. Prima di allora la
-pagina chiede di inserirlo a mano.
+vista Livelli chiede di inserirlo a mano.
 
 Ogni scarico pesa circa 1,8 MB: con quattro scatti al giorno sono circa 1,8 GB l'anno.
 

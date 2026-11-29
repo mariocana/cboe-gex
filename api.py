@@ -2,7 +2,7 @@
 
 La disegna la scheda GEX di Mario Desk (mario-desk/web/src/components/gex/), che passa dal
 proxy di mario-desk sotto /gex/api/... Tutti i prezzi sono gia' in prezzi del future (ES):
-strike SPX + offset dello stesso scatto. Le pagine HTML di app.py restano per il sito da solo.
+strike SPX + offset dello stesso scatto. cboe-gex non ha altre pagine.
 
     GET  /api/stato              feed, avvisi, scatti automatici di oggi, live acceso o no
     GET  /api/livelli?f=&scad=&offset=&alta=1&c1=..&p3=     uno scarico: profilo, livelli, struttura
