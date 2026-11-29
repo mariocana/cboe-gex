@@ -164,18 +164,22 @@ In locale cboe-gex ascolta solo su questo Mac. Gli script da terminale `scarica_
    ```
 
 3. Nel dashboard del servizio:
-   - **Variables**: `PORT=8080`. Niente password: cboe-gex non ne ha.
+   - **Variables**: `PORT=8080` e `GEX_TOKEN` (una stringa lunga a caso: `python3 -c "import secrets; print(secrets.token_urlsafe(32))"`).
+     Con `GEX_TOKEN` ogni richiesta tranne `/health` deve portare `Authorization: Bearer <GEX_TOKEN>`.
    - **Volume**: collegane uno con mount path `/data`. Senza, ogni deploy cancella gli
      scarichi, e la scheda GEX lo segnala. Il percorso viene letto da solo.
-   - **Settings → Networking**: **nessun dominio pubblico**. L'API non ha password: con un dominio
-     pubblico chiunque leggerebbe i livelli e scaricherebbe `gex.db`. Mario Desk passa dalla rete privata.
+   - **Settings → Networking**: un dominio pubblico (Generate Domain), per il desk in locale
+     (`mario-desk/locale`: `GEX_REMOTO` è quel dominio, `GEX_TOKEN` lo stesso valore). **Mai un dominio
+     pubblico senza `GEX_TOKEN`**: chiunque leggerebbe i livelli e scaricherebbe `gex.db`.
 4. Apri Mario Desk, scheda GEX, e premi **Scatta ora** per provare subito.
 
-### Dietro mario-desk
+### Chi lo chiama
 
-mario-desk inoltra `/gex/*` a cboe-gex sulla rete privata (`cboe-gex.railway.internal`), dietro la sua
-password. Per questo su Railway il server ascolta su `::`, IPv6 e IPv4 insieme, e cboe-gex deve
-stare nello stesso progetto Railway di mario-desk.
+- **Il desk in locale** (`mario-desk/locale`, dal 29/11/2026): chiama il dominio pubblico di cboe-gex con il
+  token, togliendo il prefisso `/gex`.
+- **mario-desk su Railway** (se torna lì): inoltra `/gex/*` sulla rete privata (`cboe-gex.railway.internal`),
+  dietro la sua password; per questo su Railway il server ascolta su `::`, IPv6 e IPv4 insieme. Se cboe-gex ha
+  `GEX_TOKEN`, anche quel proxy deve mandare il token.
 
 Il primo offset ES−SPX arriva con il primo scarico a mercato aperto. Prima di allora la
 vista Livelli chiede di inserirlo a mano.

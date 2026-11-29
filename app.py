@@ -8,14 +8,16 @@ leggono e scrivono gli stessi file: su Railway un cron separato non vedrebbe il 
 
     python3 app.py                       # in locale su http://127.0.0.1:8000/api/stato
 
-Niente password (dal 29/11/2026): su Railway cboe-gex non ha un dominio pubblico e lo raggiunge solo
-mario-desk sulla rete privata, che mette la sua password davanti a tutto. Se gli si ridà un dominio
-pubblico, l'API e' aperta a chiunque: non farlo.
+GEX_TOKEN (dal 29/11/2026): se c'e', ogni richiesta tranne /health deve portare
+"Authorization: Bearer <GEX_TOKEN>". Serve quando cboe-gex ha un dominio pubblico su Railway e lo chiama il
+desk in locale (mario-desk/locale). Senza GEX_TOKEN l'API e' aperta: va bene solo se cboe-gex non ha un
+dominio pubblico (rete privata, dietro mario-desk).
 In locale ascolta solo su 127.0.0.1, su Railway su "::" (IPv6 e IPv4, per la rete privata).
 
-Variabili: PORT, GEX_DATI (cartella dei dati; su Railway basta montare un volume),
+Variabili: PORT, GEX_TOKEN, GEX_DATI (cartella dei dati; su Railway basta montare un volume),
 GEX_SCHEDULER=0 per spegnere gli scatti automatici, GEX_LIVE=0 per spegnere il live ogni 5 minuti.
 """
+import hmac
 import json
 import os
 import re
@@ -338,10 +340,24 @@ class Gestore(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(dati)
 
+    def autorizzato(self) -> bool:
+        """Con GEX_TOKEN impostato, il token deve esserci (tranne /health, per il controllo di Railway)."""
+        token = os.getenv("GEX_TOKEN", "")
+        if not token:
+            return True
+        dato = self.headers.get("Authorization", "")
+        if hmac.compare_digest(dato.encode(), f"Bearer {token}".encode()):
+            return True
+        self.rispondi(401, json.dumps({"errore": "token mancante o sbagliato"}), "application/json; charset=utf-8",
+                      {"WWW-Authenticate": "Bearer"})
+        return False
+
     def do_GET(self) -> None:
         url = urlsplit(self.path)
         if url.path == "/health":
             return self.rispondi(200, "ok", "text/plain")
+        if not self.autorizzato():
+            return
         if url.path == "/stato":
             problema = problema_feed()
             return self.rispondi(503 if problema else 200, problema or "ok", "text/plain; charset=utf-8")
@@ -382,6 +398,8 @@ class Gestore(BaseHTTPRequestHandler):
         self.rispondi(codice, json.dumps(corpo, default=str), "application/json; charset=utf-8")
 
     def do_POST(self) -> None:
+        if not self.autorizzato():
+            return
         self.rispondi_api(urlsplit(self.path), "POST")
 
     def log_message(self, formato, *args) -> None:
