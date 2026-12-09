@@ -108,7 +108,7 @@ def registra(nome: str, payload: dict) -> None:
             db.execute(f"DELETE FROM {t} WHERE file = ?", (nome,))
         db.execute("INSERT INTO scatti VALUES (?,?,?,?,?,?,?,?,?)",
                    (nome, an["sym"], an["ts_cboe"], an["ts_ny"].date().isoformat(), f"{ora_roma:%Y-%m-%d %H:%M}",
-                    an["spot"], offset, nota, int(g.in_sessione(an["ts_ny"]))))
+                    an["spot"], offset, nota, int(an["vivo"])))
         # una riga per scarico anche senza 0DTE (campi vuoti): cosi' ricostruisci() sa che e' gia' fatto
         em = g.em_0dte(an["ops"], an["ts_ny"], an["ind"]) or {}
         db.execute("INSERT INTO em_0dte VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",

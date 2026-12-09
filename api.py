@@ -114,7 +114,7 @@ def livelli(q: dict) -> dict:
     for pre, lista in (("C", an["c"]), ("P", an["p"])):
         for i, k in enumerate(lista):
             tag.setdefault(k, []).append(f"{pre}{i + 1}")
-    vivo = g.in_sessione(an["ts_ny"])
+    vivo = an["vivo"]
     out["future"] = fut
     out["an"] = {
         "prezzo": an["spot"] + off, "spot": an["spot"], "vivo": vivo, "offset": off, "nota_offset": an["nota_off"],

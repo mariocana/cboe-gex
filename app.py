@@ -153,7 +153,7 @@ def scatta(sym: str) -> str:
             an = g.analizza(payload, salva=True)
         except (g.OffsetMancante, ValueError) as e:
             print(f"offset non aggiornato: {e}", flush=True)
-        if an and sym in LIVE and g.in_sessione(an["ts_ny"]):
+        if an and sym in LIVE and an["vivo"]:
             try:
                 storico.registra_live(an, payload)
             except Exception as e:
@@ -170,8 +170,10 @@ def scatto_live(sym: str) -> str:
     with blocco:
         payload = g.scarica(sym)
         an = g.analizza(payload, salva=True)
-        if not g.in_sessione(an["ts_ny"]):
-            return f"dato CBOE fuori sessione ({an['ts_ny']:%Y-%m-%d %H:%M} NY)"
+        if not an["vivo"]:
+            ltt = g.ultimo_trade_ny(payload)
+            extra = f", spot fermo alle {ltt:%Y-%m-%d %H:%M} NY" if ltt and g.in_sessione(an["ts_ny"]) else ""
+            return f"dato CBOE fuori sessione ({an['ts_ny']:%Y-%m-%d %H:%M} NY{extra})"
         nuovo = storico.registra_live(an, payload)
         if nuovo:
             segna_nuovo_dato()

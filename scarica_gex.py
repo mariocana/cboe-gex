@@ -47,12 +47,15 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 # Sia cdn-api.cboe.com che www-api.cboe.com (dietro Cloudflare) rispondono 403 senza Referer da cboe.com.
-# Si prova prima cdn-api (il timestamp e' quello reale dello snapshot, necessario al live per capire se
-# i dati si sono aggiornati, e le barre coprono la sola ultima sessione), poi www-api come riserva.
+# Si prova prima cdn-api (il timestamp e' quello reale dello snapshot, non quello della cache Cloudflare).
+# Se cdn-api fallisce o restituisce dati vecchi/congelati (es. timestamp > MAX_ETA_FEED o spot fermo a ieri
+# in sessione), si interroga anche www-api e si tiene il feed con i dati di mercato piu' freschi.
 URL = ["https://cdn-api.cboe.com/api/global/delayed_quotes/options/_{}.json",
        "https://www-api.cboe.com/delayed_quote/api/v2/options/%5E{}"]
 URL_BARRE = ["https://cdn-api.cboe.com/api/global/delayed_quotes/charts/intraday/_{}.json",
              "https://www-api.cboe.com/delayed_quote/api/v2/chart/%5E{}/intraday"]
+MAX_ETA_FEED = timedelta(minutes=20)
+MAX_RITARDO_SPOT = timedelta(minutes=40)
 UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126 Safari/537.36"
 HEADERS = {
     "User-Agent": UA,
@@ -96,9 +99,70 @@ def _esito(quale: str, ok: bool, msg: str = "") -> None:
             pass
 
 
+def _ts_utc(payload: dict) -> datetime | None:
+    try:
+        return datetime.fromisoformat(payload.get("timestamp", "")).replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
+
+
+def ultimo_trade_ny(payload: dict) -> datetime | None:
+    """Orario NY dell'ultimo scambio dello spot (ritardato di 15 minuti), se presente."""
+    data = payload.get("data")
+    raw = data.get("last_trade_time") if isinstance(data, dict) else None
+    if not raw:
+        return None
+    try:
+        return datetime.fromisoformat(raw).replace(tzinfo=NY)
+    except ValueError:
+        return None
+
+
+def dato_vivo(payload: dict, ts_ny: datetime) -> bool:
+    """True se lo snapshot e' in sessione e lo spot si sta davvero aggiornando (non fermo a ieri o congelato)."""
+    if not in_sessione(ts_ny):
+        return False
+    ltt = ultimo_trade_ny(payload)
+    if ltt is None:
+        return True
+    return ltt.date() == ts_ny.date() and ts_ny - ltt <= MAX_RITARDO_SPOT
+
+
+def _freschezza_opzioni(payload: dict) -> tuple[str, str, str]:
+    """Chiave crescente di freschezza reale del mercato (indipendente dal timestamp di cache di www-api)."""
+    data = payload.get("data") or {}
+    ltt = data.get("last_trade_time") or ""
+    opts = data.get("options") or ()
+    max_opt = max((o.get("last_trade_time") or "" for o in opts), default="")
+    scad = [m.group(2) for o in opts if (m := OPTION_RE.match(o.get("option", "")))]
+    min_scad = min(scad) if scad else ""
+    return (ltt, max_opt, min_scad)
+
+
+def _freschezza_barre(payload: dict) -> str:
+    barre = payload.get("data") or []
+    return barre[-1].get("datetime", "") if isinstance(barre, list) and barre else ""
+
+
+def _feed_fresco(payload: dict, quale: str) -> bool:
+    """True se lo snapshot del primo feed e' recente abbastanza da non dover interrogare anche la riserva."""
+    ts = _ts_utc(payload)
+    adesso = datetime.now(timezone.utc)
+    if ts is None or adesso - ts > MAX_ETA_FEED:
+        return False
+    if quale == "barre":
+        return _freschezza_barre(payload)[:10] == adesso.astimezone(NY).date().isoformat()
+    if in_sessione(adesso.astimezone(NY)):
+        return dato_vivo(payload, ts.astimezone(NY))
+    return True
+
+
 def _get_uno(indirizzi: list[str], sym: str, quale: str = "opzioni") -> dict:
     primo = None
     errori = []
+    migliore = None
+    chiave_migliore = None
+    chiave = _freschezza_barre if quale == "barre" else _freschezza_opzioni
     for url in indirizzi:
         host = url.split("/")[2]
         try:
@@ -107,12 +171,20 @@ def _get_uno(indirizzi: list[str], sym: str, quale: str = "opzioni") -> dict:
             primo = primo or err
             errori.append(f"{host}: {err}")
             continue
-        if payload.get("success", True) and payload.get("data"):
+        if not (payload.get("success", True) and payload.get("data")):
+            err = ValueError(f"risposta vuota da {host}")
+            primo = primo or err
+            errori.append(f"{host}: risposta vuota")
+            continue
+        if migliore is None and _feed_fresco(payload, quale):
             _esito(quale, True)
             return payload
-        err = ValueError(f"risposta vuota da {host}")
-        primo = primo or err
-        errori.append(f"{host}: risposta vuota")
+        k = chiave(payload)
+        if migliore is None or k > chiave_migliore:
+            migliore, chiave_migliore = payload, k
+    if migliore is not None:
+        _esito(quale, True)
+        return migliore
     _esito(quale, False, f"{sym}: {'; '.join(errori)}")
     raise primo
 
@@ -335,12 +407,13 @@ class OffsetMancante(Exception):
 
 
 def offset_es(ops: list[dict], spot: float, ts_ny: datetime, manuale: float | None,
-              salva: bool, sym: str) -> tuple[float, str]:
+              salva: bool, sym: str, vivo: bool | None = None) -> tuple[float, str]:
     """Offset future-indice: a mano, oppure dalla parita' put-call in sessione, oppure l'ultimo
     salvato in un giorno precedente. salva=False per i ricalcoli su scarichi vecchi."""
     ind = INDICI[sym]
     scad_es = scadenza_future(ops, ts_ny.date(), ind)
-    live = offset_parita(ops, spot, scad_es, ind) if scad_es and in_sessione(ts_ny) else None
+    attivo = in_sessione(ts_ny) if vivo is None else vivo
+    live = offset_parita(ops, spot, scad_es, ind) if scad_es and attivo else None
     if live is not None and salva:
         salva_offset(ts_ny.date(), live, ts_ny, sym)
     if manuale is not None:
@@ -374,8 +447,9 @@ def analizza(payload: dict, scadenza: date | None = None, offset: float | None =
     spot = num(payload["data"]["current_price"])
     ts_cboe = payload.get("timestamp", "")
     ts_ny = datetime.fromisoformat(ts_cboe).replace(tzinfo=timezone.utc).astimezone(NY)
+    vivo = dato_vivo(payload, ts_ny)
     ops = opzioni(payload)
-    off, nota_off = offset_es(ops, spot, ts_ny, offset, salva, sym)
+    off, nota_off = offset_es(ops, spot, ts_ny, offset, salva, sym, vivo=vivo)
     scadenze = sorted({o["scadenza"] for o in ops if o["root"] == ind["radice"]})
     scad = scadenza or scadenza_default(scadenze, ts_ny)
     prof = profilo(ops, scad, spot, ind)
@@ -400,9 +474,9 @@ def analizza(payload: dict, scadenza: date | None = None, offset: float | None =
     if pmax not in p: livelli += [(es(pmax), "put piu' forte")]
     livelli = sorted(set(livelli), key=lambda r: -r[0])
 
-    return {"sym": sym, "ind": ind, "spot": spot, "ts_cboe": ts_cboe, "ts_ny": ts_ny, "ops": ops, "off": off, "nota_off": nota_off,
-            "scadenze": scadenze, "scad": scad, "prof": prof, "dist": dist, "flip": flip, "gmax": gmax,
-            "c": c, "p": p, "pmax": pmax, "regime": regime, "livelli": livelli}
+    return {"sym": sym, "ind": ind, "spot": spot, "ts_cboe": ts_cboe, "ts_ny": ts_ny, "vivo": vivo, "ops": ops,
+            "off": off, "nota_off": nota_off, "scadenze": scadenze, "scad": scad, "prof": prof, "dist": dist,
+            "flip": flip, "gmax": gmax, "c": c, "p": p, "pmax": pmax, "regime": regime, "livelli": livelli}
 
 
 def tipo_livello(nome: str) -> str:

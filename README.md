@@ -23,8 +23,9 @@ chiusa gli scatti girano lo stesso e salvano la catena invariata.
 Dal 20/11/2026 il feed `cdn.cboe.com` rimanda a `cdn-api.cboe.com`, e sia `cdn-api.cboe.com` che
 `www-api.cboe.com` (dietro Cloudflare) rispondono 403 se manca l'header `Referer: https://www.cboe.com/`.
 `scarica_gex.py` invia gli header completi (con compressione gzip) e prova prima `cdn-api.cboe.com`
-(dove il `timestamp` è quello reale dello snapshot, necessario al live per capire se i dati si sono aggiornati)
-e poi `www-api.cboe.com` come riserva, sia per le opzioni che per le barre intraday a 1 minuto.
+(dove il `timestamp` è quello reale dello snapshot) e passa automaticamente a `www-api.cboe.com` anche quando
+`cdn-api` risponde `200 OK` ma con dati congelati/vecchi (scegliendo il feed più fresco per opzioni e barre),
+controllando `last_trade_time` dello spot per evitare finti scatti live nei giorni festivi.
 
 ## Controllo dei feed
 
